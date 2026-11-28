@@ -1,6 +1,7 @@
 name: AIO add-on order test (fork)
 
-# Fork only, never part of a PR: the built-in AIOStreams addon in Add-ons, movable (aio-addon-order), as the
+# Fork only, never part of a PR: the built-in AIOStreams addon in Add-ons, movable (aio-addon-order), and the
+# plugin queue fix (aio-plugin-queue), as the
 # separate test app (Nuvio Test), to try it on an Apple TV.
 on:
   push:
@@ -90,3 +91,28 @@ jobs:
           name: NuvioTV-Test-aio-addon-order-unsigned-ipa
           path: build-ipa/NuvioTV-unsigned.ipa
           retention-days: 7
+
+  # The new unit tests of these branches (AIO in Add-ons, the plugin queue), next to the IPA.
+  tests:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install Tuist
+        run: brew install tuist
+      - name: Generate Xcode project
+        run: tuist generate --path tvosApp --no-open
+      - name: Run the AIO and plugin queue tests
+        env:
+          NUVIO_TEST_ARTIFACTS: ${{ runner.temp }}/nuvio-tests
+          NUVIO_DERIVED_DATA: ${{ runner.temp }}/NuvioTVDerivedData
+        run: bash scripts/test-tvos.sh -only-testing:NuvioTVTests/PluginAIOQueueTests -only-testing:NuvioTVTests/AIOStreamsHostTests
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aio-addon-order-test-results
+          path: ${{ runner.temp }}/nuvio-tests
+          if-no-files-found: ignore
