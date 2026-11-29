@@ -13350,11 +13350,13 @@ private struct TvStreamPickerOverlay: View {
             let batchIndices = Array(missingIndices[startIndex..<endIndex])
             let batch = batchIndices.map { streamsToBuild[$0] }
             let batchFocusIDs = batchIndices.map { pickerRowFocusIDs[$0] }
+            let matchStarted = CACurrentMediaTime()  // test build (fork only)
             let batchPresentations = await TvStreamCardPresentationBuilder.shared.build(
                 streams: batch,
                 rowFocusIDs: batchFocusIDs,
                 settings: settings
             )
+            StreamListFrameProbe.shared.record("badge match \(batch.count)", since: matchStarted)  // test build (fork only)
             guard !Task.isCancelled,
                   cacheKey == streamCardPresentationCacheKey else { return }
             var updatedPresentations = streamCardPresentations
