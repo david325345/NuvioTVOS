@@ -280,6 +280,7 @@ struct DetailsScreen: View {
 
     // Test build: how long SwiftUI takes to compute this body (StreamListFrameProbe, fork only).
     var body: some View {
+        let _ = StreamListFrameProbe.shared.logsChanges("details") ? Self._printChanges() : ()
         let started = StreamListFrameProbe.now
         let content = timedDetailsBody
         let _ = StreamListFrameProbe.shared.record("details body", since: started)
@@ -12917,6 +12918,7 @@ private struct TvStreamPickerOverlay: View {
 
     // Test build: how long SwiftUI takes to compute this body (StreamListFrameProbe, fork only).
     var body: some View {
+        let _ = StreamListFrameProbe.shared.logsChanges("list") ? Self._printChanges() : ()
         let started = StreamListFrameProbe.now
         let content = timedListBody
         let _ = StreamListFrameProbe.shared.record("list body", since: started)

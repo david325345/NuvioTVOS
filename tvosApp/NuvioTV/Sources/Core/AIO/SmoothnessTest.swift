@@ -77,6 +77,28 @@ final class StreamListFrameProbe: NSObject {
     private var total = Window()
     /// Work measured since the last frame.
     private var pending: [String: Double] = [:]
+    private var observers: [NSObjectProtocol] = []
+    private var changeLogs: [String: Int] = [:]
+
+    /// What can make the details screen and the list redraw, counted while the list is open.
+    private static let watchedNotifications: [(Notification.Name, String)] = [
+        (UserDefaults.didChangeNotification, "settings writes"),
+        (Notification.Name("nuvio.tv.library.changed"), "library changes"),
+        (TraktSettingsStore.libraryChangedNotification, "trakt library changes"),
+        (Notification.Name("nuvio.tv.watched.changed"), "watched changes"),
+        (Notification.Name("nuvio.tv.watchProgress.ledger.changed"), "watch progress changes"),
+        (Notification.Name("nuvio.tv.continueWatching.changed"), "continue watching changes"),
+    ]
+
+    /// The first few times a view's body runs while the list is open: whether to print
+    /// SwiftUI's reason (`_printChanges`) into the log.
+    func logsChanges(_ name: String) -> Bool {
+        guard link != nil else { return false }
+        let count = changeLogs[name, default: 0]
+        guard count < 12 else { return false }
+        changeLogs[name] = count + 1
+        return true
+    }
 
     /// Main-thread work by name, from `started` (`StreamListFrameProbe.now`) until now.
     func record(_ name: String, since started: CFTimeInterval) {
@@ -101,6 +123,16 @@ final class StreamListFrameProbe: NSObject {
         self.link = link
         previous = 0
         pending = [:]
+        changeLogs = [:]
+        observers = Self.watchedNotifications.map { name, label in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { StreamListFrameProbe.shared.count(label) }
+                } else {
+                    Task { @MainActor in StreamListFrameProbe.shared.count(label) }
+                }
+            }
+        }
         let now = CACurrentMediaTime()
         window = Window(start: now, processCPUStart: Self.processCPU())
         total = window
@@ -111,9 +143,18 @@ final class StreamListFrameProbe: NSObject {
         guard let link else { return }
         link.invalidate()
         self.link = nil
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers = []
         guard summary else { return }
         let now = CACurrentMediaTime()
-        AIOStreamsHost.note("[ui] stream list closed · " + Self.describe(total, until: now))
+        Self.note("[ui] stream list closed · ", Self.describe(total, until: now))
+    }
+
+    /// The log shows a line's first 400 characters: one line per part.
+    private static func note(_ head: String, _ parts: [String]) {
+        guard let first = parts.first else { return }
+        AIOStreamsHost.note(head + first)
+        for part in parts.dropFirst() { AIOStreamsHost.note("[ui]   " + part) }
     }
 
     @objc private func tick(_ link: CADisplayLink) {
@@ -140,13 +181,13 @@ final class StreamListFrameProbe: NSObject {
         }
         if now - window.start >= 2 {
             if window.late > 0 {
-                AIOStreamsHost.note("[ui] stream list " + Self.describe(window, until: now))
+                Self.note("[ui] stream list ", Self.describe(window, until: now))
             }
             window = Window(start: now, processCPUStart: Self.processCPU())
         }
     }
 
-    private static func describe(_ window: Window, until now: CFTimeInterval) -> String {
+    private static func describe(_ window: Window, until now: CFTimeInterval) -> [String] {
         let seconds = max(now - window.start, 0.001)
         var text = String(format: "%.1f s: %d of %d frames late", seconds, window.late, window.frames)
         if window.late > 0 {
@@ -156,26 +197,27 @@ final class StreamListFrameProbe: NSObject {
                 window.lateTime > 0 ? min(100, window.lateMainCPU / window.lateTime * 100) : 0
             )
         }
+        text += String(format: " · Nuvio CPU %.1f cores", max(0, processCPU() - window.processCPUStart) / seconds)
+        if !window.loadingSeen.isEmpty {
+            text += " · still answering: " + window.loadingSeen.sorted().joined(separator: ", ")
+        }
+        var lines = [text]
         if window.late > 0 {
             let measured = window.lateWork.values.reduce(0, +)
             var parts = window.lateWork.sorted { $0.value > $1.value }
                 .map { "\($0.key) " + Self.ms($0.value) }
             parts.append("other (layout, drawing…) " + Self.ms(max(0, window.lateMainCPU - measured)))
-            text += " · late frames' main thread \(Self.ms(window.lateMainCPU)) ms: " + parts.joined(separator: ", ")
+            lines.append("late frames' main thread \(Self.ms(window.lateMainCPU)) ms: " + parts.joined(separator: ", "))
         }
         if !window.work.isEmpty {
-            text += " · work: " + window.work.sorted { $0.value.time > $1.value.time }.map {
-                "\($0.key) \($0.value.count)× \(Self.ms($0.value.time)) ms (longest \(Self.ms($0.value.longest)))"
-            }.joined(separator: ", ")
+            lines.append("work: " + window.work.sorted { $0.value.time > $1.value.time }.map {
+                "\($0.key) \($0.value.count)× \(Self.ms($0.value.time)) ms"
+            }.joined(separator: ", "))
         }
         if !window.counts.isEmpty {
-            text += " · " + window.counts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)×" }.joined(separator: ", ")
+            lines.append("counts: " + window.counts.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)×" }.joined(separator: ", "))
         }
-        text += String(format: " · Nuvio CPU %.1f cores", max(0, processCPU() - window.processCPUStart) / seconds)
-        if !window.loadingSeen.isEmpty {
-            text += " · still answering: " + window.loadingSeen.sorted().joined(separator: ", ")
-        }
-        return text
+        return lines
     }
 
     private static func ms(_ seconds: Double) -> String {

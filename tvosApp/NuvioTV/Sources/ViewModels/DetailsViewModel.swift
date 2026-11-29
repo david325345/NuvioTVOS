@@ -454,7 +454,9 @@ class DetailsViewModel: ObservableObject {
     typealias EnrichmentStarter = @MainActor (NuvioMeta, UInt64) -> Void
     typealias ParentalGuideLoader = (NuvioMeta) async -> [PlayerContentWarning]
 
-    @Published private(set) var uiState = DetailsUiState()
+    @Published private(set) var uiState = DetailsUiState() {
+        didSet { StreamListFrameProbe.shared.count("details state updates") }  // test build (fork only)
+    }
     private(set) var didLoadMetadataSuccessfully = false
     private(set) var metadataLoadError: String?
     private(set) var prefetchedStreamId: String?
