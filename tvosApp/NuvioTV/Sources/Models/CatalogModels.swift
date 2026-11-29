@@ -2421,10 +2421,12 @@ struct StreamEpisodeTarget: Equatable, Hashable, Sendable {
     func match(for stream: NuvioStream) -> Match {
         // A dedicated filename is the strongest signal when it names one file.
         if let filename = stream.filename {
-            switch Self.evidence(in: (filename as NSString).lastPathComponent) {
+            let basename = (filename as NSString).lastPathComponent
+            switch Self.evidence(in: basename) {
             case .episode(let tag): return match(tag: tag)
             case .ambiguous: return .unknown
-            case .none: break
+            case .none:
+                if namesThisEpisodeAnimeStyle([basename]) { return .confirmed }
             }
         }
 
@@ -2443,6 +2445,7 @@ struct StreamEpisodeTarget: Equatable, Hashable, Sendable {
             guard distinct.count == 1 else { return .unknown }
             return match(tag: parsed[0])
         }
+        if namesThisEpisodeAnimeStyle(labels) { return .confirmed }
 
         if let rawURL = stream.url, let url = URL(string: rawURL) {
             return match(url: url)
@@ -2474,6 +2477,31 @@ struct StreamEpisodeTarget: Equatable, Hashable, Sendable {
         if tag.season == season && tag.episode == episode { return .confirmed }
         return allowsMismatch ? .mismatch : .unknown
     }
+
+    /// Anime releases often number the episode only as in "[Group] Title - 05 (1080p).mkv".
+    /// For an anime's target (the one without mismatches, as its releases may count from
+    /// the series' first episode) that number confirms the episode when it is this one.
+    /// Another number, or more than one, decides nothing.
+    private func namesThisEpisodeAnimeStyle(_ texts: [String]) -> Bool {
+        guard !allowsMismatch, let pattern = Self.animeEpisodePattern else { return false }
+        var numbers: Set<Int> = []
+        for text in texts {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            for result in pattern.matches(in: text, range: range) {
+                guard let numberRange = Range(result.range(at: 1), in: text),
+                      let number = Int(text[numberRange]) else { continue }
+                numbers.insert(number)
+            }
+        }
+        return numbers == [episode]
+    }
+
+    /// " - 05", " - 05v2" or " - 1105" (spaces or underscores), followed by a bracket,
+    /// " - ", the file extension or the end of the line. "01-12" and "01 ~ 12" do not match.
+    private static let animeEpisodePattern = try? NSRegularExpression(
+        pattern: #"(?<=[\s_])-[\s_]+(\d{1,4})(?:v\d{1,2})?(?=[\s_]*[\[\(]|[\s_]+-[\s_]|\.[A-Za-z0-9]{2,4}$|\s*$)"#,
+        options: [.anchorsMatchLines]
+    )
 
     private static func isStructuredFilename(_ value: String) -> Bool {
         let lower = value.lowercased()
