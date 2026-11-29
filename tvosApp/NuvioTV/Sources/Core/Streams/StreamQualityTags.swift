@@ -1190,6 +1190,9 @@ struct StreamBadgeMix: Codable, Equatable {
     var hiddenBadges: [String] = []
     /// At most this many badges on a card, the last groups' first to go; 0: all.
     var perCard: Int = 0
+    /// Packs that have been on: a pack on for the first time beside another comes with its
+    /// groups off, so only the groups picked are matched.
+    var seenPacks: [String] = []
 
     static let perCardChoices = [0, 3, 4, 5, 6, 8, 10]
 
@@ -1199,7 +1202,8 @@ struct StreamBadgeMix: Codable, Equatable {
         hiddenGroups: [String] = [],
         badgeOrder: [String: [String]] = [:],
         hiddenBadges: [String] = [],
-        perCard: Int = 0
+        perCard: Int = 0,
+        seenPacks: [String]? = nil
     ) {
         self.packs = packs
         self.groupOrder = groupOrder
@@ -1207,6 +1211,7 @@ struct StreamBadgeMix: Codable, Equatable {
         self.badgeOrder = badgeOrder
         self.hiddenBadges = hiddenBadges
         self.perCard = perCard
+        self.seenPacks = seenPacks ?? packs
     }
 
     init(from decoder: Decoder) throws {
@@ -1217,10 +1222,11 @@ struct StreamBadgeMix: Codable, Equatable {
         badgeOrder = (try? container.decodeIfPresent([String: [String]].self, forKey: .badgeOrder)) ?? [:]
         hiddenBadges = (try? container.decodeIfPresent([String].self, forKey: .hiddenBadges)) ?? []
         perCard = max(0, (try? container.decodeIfPresent(Int.self, forKey: .perCard)) ?? 0)
+        seenPacks = (try? container.decodeIfPresent([String].self, forKey: .seenPacks)) ?? packs
     }
 
     private enum CodingKeys: String, CodingKey {
-        case packs, groupOrder, hiddenGroups, badgeOrder, hiddenBadges, perCard
+        case packs, groupOrder, hiddenGroups, badgeOrder, hiddenBadges, perCard, seenPacks
     }
 
     static func groupKey(pack: String, groupId: String) -> String {
@@ -1235,11 +1241,40 @@ struct StreamBadgeMix: Codable, Equatable {
         packs.contains { $0.caseInsensitiveCompare(url) == .orderedSame }
     }
 
+    /// The mix with `pack` on. On for the first time beside a pack that is on, it comes with
+    /// its groups off: only the groups picked are matched, and a pack can have many.
+    func turningOn(pack: StreamBadgeImport) -> StreamBadgeMix {
+        let url = pack.sourceUrl
+        guard !isOn(pack: url) else { return self }
+        var next = self
+        let firstTime = !seenPacks.contains { $0.caseInsensitiveCompare(url) == .orderedSame }
+        if firstTime {
+            if !packs.isEmpty {
+                for group in StreamBadgeLayout.groups(of: pack, mix: self) where !next.hiddenGroups.contains(group.key) {
+                    next.hiddenGroups.append(group.key)
+                }
+            }
+            next.seenPacks.append(url)
+        }
+        next.packs.append(url)
+        return next
+    }
+
+    /// The mix with all of `pack`'s groups on or off.
+    func settingAllGroups(of pack: StreamBadgeImport, isOn: Bool) -> StreamBadgeMix {
+        let keys = Set(StreamBadgeLayout.groups(of: pack, mix: self).map(\.key))
+        var next = self
+        next.hiddenGroups.removeAll { keys.contains($0) }
+        if !isOn { next.hiddenGroups.append(contentsOf: StreamBadgeLayout.groups(of: pack, mix: self).map(\.key)) }
+        return next
+    }
+
     /// The mix with `url` and everything kept for its groups left out.
     func removingPack(_ url: String) -> StreamBadgeMix {
         let prefix = Self.groupKey(pack: url, groupId: "")
         var next = self
         next.packs.removeAll { $0.caseInsensitiveCompare(url) == .orderedSame }
+        next.seenPacks.removeAll { $0.caseInsensitiveCompare(url) == .orderedSame }
         next.groupOrder.removeAll { $0.hasPrefix(prefix) }
         next.hiddenGroups.removeAll { $0.hasPrefix(prefix) }
         next.hiddenBadges.removeAll { $0.hasPrefix(prefix) }
@@ -1613,20 +1648,30 @@ enum StreamBadgeSettingsStore {
     static func setPackOn(_ sourceUrl: String, isOn: Bool) {
         var mix = currentMix
         if isOn {
-            if !mix.isOn(pack: sourceUrl) { mix.packs.append(sourceUrl) }
+            guard let pack = pack(sourceUrl) else { return }
+            mix = mix.turningOn(pack: pack)
         } else {
             mix.packs.removeAll { $0.caseInsensitiveCompare(sourceUrl) == .orderedSame }
         }
         saveMix(mix)
     }
 
-    /// Imports a pack and turns it on beside the packs that are on already.
+    static func setAllGroups(ofPack sourceUrl: String, isOn: Bool) {
+        guard let pack = pack(sourceUrl) else { return }
+        saveMix(currentMix.settingAllGroups(of: pack, isOn: isOn))
+    }
+
+    private static func pack(_ sourceUrl: String) -> StreamBadgeImport? {
+        snapshot.rules.imports.first { $0.sourceUrl.caseInsensitiveCompare(sourceUrl) == .orderedSame }
+    }
+
+    /// Imports a pack and turns it on beside the packs that are on already (its groups off,
+    /// when another pack is on).
     static func importPack(from rawUrl: String) async throws {
-        var mix = currentMix
+        let mix = currentMix
         _ = try await importRules(from: rawUrl)
-        let url = normalizedImportURL(rawUrl)
-        if !mix.isOn(pack: url) { mix.packs.append(url) }
-        saveMix(mix)
+        guard let pack = pack(normalizedImportURL(rawUrl)) else { return }
+        saveMix(mix.turningOn(pack: pack))
     }
 
     static func removePack(_ sourceUrl: String) {
