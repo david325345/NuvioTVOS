@@ -314,7 +314,9 @@ final class UsenetAvailabilityChecker: ObservableObject {
     }
 
     /// By NZB URL.
-    @Published private(set) var states: [URL: State] = [:]
+    @Published private(set) var states: [URL: State] = [:] {
+        didSet { StreamListFrameProbe.shared.count("usenet check updates") }  // test build (fork only)
+    }
 
     static let concurrentChecks = 2
     static let connectionsPerServer = 2
