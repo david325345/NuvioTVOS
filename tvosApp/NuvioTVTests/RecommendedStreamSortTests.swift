@@ -110,6 +110,47 @@ final class RecommendedStreamSortTests: XCTestCase {
                           "Picker cache identity includes the mismatch policy")
     }
 
+    func testAnAnimeTargetReadsTheEpisodeNumberOfAnimeReleaseNames() {
+        let anime = StreamEpisodeTarget(season: 1, episode: 5, allowsMismatch: false)
+        func file(_ filename: String) -> NuvioStream {
+            NuvioStream(url: nil, name: "NimeToDex 1080p", description: nil, addonName: "A", filename: filename)
+        }
+        func label(_ description: String) -> NuvioStream {
+            NuvioStream(url: nil, name: "NimeToDex 1080p", description: description, addonName: "A")
+        }
+        XCTAssertEqual(anime.match(for: file("[SubsPlease] Title - 05 (1080p) [ABCD1234].mkv")), .confirmed)
+        XCTAssertEqual(anime.match(for: file("[Erai-raws] Title - 05v2 [1080p][Multiple Subtitle].mkv")), .confirmed)
+        XCTAssertEqual(anime.match(for: file("[Group]_Title_-_05_[1080p].mkv")), .confirmed)
+        XCTAssertEqual(anime.match(for: file("[Group] Title - 05.mkv")), .confirmed)
+        XCTAssertEqual(anime.match(for: label("🎥 WEB-DL\n📁 [Group] Title - 05 [1080p].mkv\n📦 1.4 GB")), .confirmed)
+
+        XCTAssertEqual(anime.match(for: file("[Group] Title - 17 (1080p).mkv")), .unknown,
+                       "It may count from the series' first episode")
+        XCTAssertEqual(anime.match(for: file("[Group] Title - 01 ~ 12 (1080p)")), .unknown)
+        XCTAssertEqual(anime.match(for: file("[Group] Title - 01-12 (1080p)")), .unknown)
+        XCTAssertEqual(anime.match(for: label("Title - 05 - 06 [1080p]")), .unknown)
+        XCTAssertEqual(anime.match(for: label("AIOStreams - 1080p")), .unknown)
+        XCTAssertEqual(anime.match(for: label("Title - 05.5 [1080p]")), .unknown)
+
+        XCTAssertEqual(StreamEpisodeTarget(season: 1, episode: 5).match(for: file("[Group] Title - 05 (1080p).mkv")), .unknown,
+                       "Only an anime's target reads the number")
+    }
+
+    func testAnimeReleasesNamingTheEpisodeAreListedWithTheConfirmedOnes() {
+        let anime = StreamEpisodeTarget(season: 1, episode: 5, allowsMismatch: false)
+        let star = NuvioStream(url: "https://example.test/star", name: "⭐ 1080p", description: nil, addonName: "A",
+                               filename: "[Group] Title - 05 (1080p).mkv")
+        let tagged = NuvioStream(url: "https://example.test/tagged", name: "1080p", description: nil, addonName: "A",
+                                 filename: "Title.S01E05.1080p.WEB.mkv")
+        let unnamed = NuvioStream(url: "https://example.test/unnamed", name: "1080p", description: nil, addonName: "A")
+        let listed = StreamPickerListBuilder.displayedStreams(
+            streams: [unnamed, star, tagged], groups: [], selectedAddonId: nil,
+            sortOption: .quality, includeDebrid: false, preserveAddonStreams: true,
+            episodeTarget: anime
+        )
+        XCTAssertEqual(listed.map(\.id), [star.id, tagged.id, unnamed.id])
+    }
+
     func testLastPlayedPromotionPreservesOtherOrderAndRejectsDuplicateIDs() {
         let first = NuvioStream(url: "https://example.test/first", name: "1080p", description: nil, addonName: "A")
         let played = NuvioStream(url: "https://example.test/played", name: "2160p", description: nil, addonName: "B")
