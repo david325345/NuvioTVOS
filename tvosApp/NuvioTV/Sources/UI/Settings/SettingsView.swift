@@ -26372,6 +26372,16 @@ private struct AIOStreamsHostSheet: View {
                 )
 
                 SettingsToggleRow(
+                    title: "Lower priority for AIOStreams and plugins (test)",
+                    subtitle: "Test build: Node.js and the plugins' JavaScript give way to drawing and scrolling. The plugins at once, AIOStreams from the next start of Nuvio. The AIOStreams log notes the stream list's late frames.",
+                    isOn: Binding(
+                        get: { SmoothnessTest.lowPriority },
+                        set: { UserDefaults.standard.set($0, forKey: SmoothnessTest.lowPriorityKey); aio.objectWillChange.send() }
+                    ),
+                    accentColor: accentColor
+                )
+
+                SettingsToggleRow(
                     title: "Keep the configuration page address",
                     subtitle: "The address and QR code stay the same, so a bookmark on your computer keeps working. The page still opens only while this window is open. Turning it off makes a new address.",
                     isOn: Binding(get: { aio.keepSetupAddress }, set: { aio.setKeepSetupAddress($0) }),

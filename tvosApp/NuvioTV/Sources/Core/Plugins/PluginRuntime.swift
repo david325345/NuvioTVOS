@@ -305,7 +305,8 @@ final class PluginInstance: @unchecked Sendable {
         self.storageScope = storageScope
         self.tmdbApiKey = tmdbApiKey
         self.fingerprint = fingerprint
-        self.queue = DispatchQueue(label: "nuvio.plugin.instance", qos: .userInitiated)
+        // Test build: SmoothnessTest (fork only).
+        self.queue = DispatchQueue(label: "nuvio.plugin.instance", qos: SmoothnessTest.dispatchQoS)
     }
 
     var isRetired: Bool {

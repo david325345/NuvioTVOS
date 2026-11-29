@@ -851,7 +851,9 @@ final class AIOStreamsHost: ObservableObject {
         }
         thread.name = "Node.js (AIOStreams)"
         thread.stackSize = 16 << 20
-        thread.qualityOfService = .userInitiated
+        // Test build: SmoothnessTest (fork only).
+        thread.qualityOfService = SmoothnessTest.threadQoS
+        Self.note("Node.js priority: \(SmoothnessTest.label)")
         thread.start()
         if kind == .aio { startMemoryLog() }
 

@@ -12959,6 +12959,9 @@ private struct TvStreamPickerOverlay: View {
             // lands on the All chip; seedStreamFocusIfNeeded hands focus to the
             // first card once results exist.
             .onAppear {
+                // Test build: SmoothnessTest (fork only).
+                StreamListFrameProbe.shared.loading = loadingAddonNames
+                StreamListFrameProbe.shared.start()
                 refreshSpoilerEvidence()
                 pickerIsVisible = true
                 pickerProfileID = ProfileSettings.activeProfileID
@@ -13028,6 +13031,10 @@ private struct TvStreamPickerOverlay: View {
         }
             .onDisappear {
                 pickerIsVisible = false
+                StreamListFrameProbe.shared.stop()
+            }
+            .onChange(of: loadingAddonNames) { _, names in
+                StreamListFrameProbe.shared.loading = names
             }
             .onExitCommand(perform: onDismiss)
         }
@@ -13142,6 +13149,11 @@ private struct TvStreamPickerOverlay: View {
         guard count != 0 else { return [] }
         let streams = activeSourceRows.filter { UsenetAvailabilityChecker.spec(for: $0) != nil }
         return count < 0 ? streams : Array(streams.prefix(count))
+    }
+
+    /// The add-ons still answering (test build: StreamListFrameProbe).
+    private var loadingAddonNames: [String] {
+        groups.filter(\.isLoading).map(\.displayName)
     }
 
     /// The first Usenet stream of the list, for `UsenetEngineManager.connectAhead`.
