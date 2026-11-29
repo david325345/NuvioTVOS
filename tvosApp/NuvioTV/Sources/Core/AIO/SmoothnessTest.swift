@@ -5,7 +5,87 @@
 //
 
 import Foundation
+import ObjectiveC
 import QuartzCore
+
+/// Settings keys written while the stream list is open (test build): UserDefaults' setters,
+/// exchanged once for ones that count the key first. Any thread.
+final class SettingsKeyCounter: @unchecked Sendable {
+    static let shared = SettingsKeyCounter()
+    private let lock = NSLock()
+    private var active = false
+    private var counts: [String: Int] = [:]
+
+    func setActive(_ on: Bool) {
+        lock.lock()
+        active = on
+        counts = [:]
+        lock.unlock()
+    }
+
+    func note(_ key: String) {
+        lock.lock()
+        if active { counts[key, default: 0] += 1 }
+        lock.unlock()
+    }
+
+    func take() -> [String: Int] {
+        lock.lock()
+        defer {
+            counts = [:]
+            lock.unlock()
+        }
+        return counts
+    }
+
+    static let install: Void = {
+        let pairs: [(Selector, Selector)] = [
+            (#selector(UserDefaults.set(_:forKey:) as (UserDefaults) -> (Any?, String) -> Void),
+             #selector(UserDefaults.probe_setObject(_:forKey:))),
+            (#selector(UserDefaults.set(_:forKey:) as (UserDefaults) -> (Bool, String) -> Void),
+             #selector(UserDefaults.probe_setBool(_:forKey:))),
+            (#selector(UserDefaults.set(_:forKey:) as (UserDefaults) -> (Int, String) -> Void),
+             #selector(UserDefaults.probe_setInteger(_:forKey:))),
+            (#selector(UserDefaults.set(_:forKey:) as (UserDefaults) -> (Double, String) -> Void),
+             #selector(UserDefaults.probe_setDouble(_:forKey:))),
+            (#selector(UserDefaults.removeObject(forKey:)),
+             #selector(UserDefaults.probe_removeObject(forKey:))),
+        ]
+        for (original, counting) in pairs {
+            guard let a = class_getInstanceMethod(UserDefaults.self, original),
+                  let b = class_getInstanceMethod(UserDefaults.self, counting) else { continue }
+            method_exchangeImplementations(a, b)
+        }
+    }()
+}
+
+extension UserDefaults {
+    // After the exchange each calls the original setter under its own name.
+    @objc dynamic func probe_setObject(_ value: Any?, forKey key: String) {
+        SettingsKeyCounter.shared.note(key)
+        probe_setObject(value, forKey: key)
+    }
+
+    @objc dynamic func probe_setBool(_ value: Bool, forKey key: String) {
+        SettingsKeyCounter.shared.note(key)
+        probe_setBool(value, forKey: key)
+    }
+
+    @objc dynamic func probe_setInteger(_ value: Int, forKey key: String) {
+        SettingsKeyCounter.shared.note(key)
+        probe_setInteger(value, forKey: key)
+    }
+
+    @objc dynamic func probe_setDouble(_ value: Double, forKey key: String) {
+        SettingsKeyCounter.shared.note(key)
+        probe_setDouble(value, forKey: key)
+    }
+
+    @objc dynamic func probe_removeObject(forKey key: String) {
+        SettingsKeyCounter.shared.note("−" + key)
+        probe_removeObject(forKey: key)
+    }
+}
 
 enum SmoothnessTest {
     static let lowPriorityKey = "test.smoothness.lowPriority"
@@ -52,6 +132,7 @@ final class StreamListFrameProbe: NSObject {
         var work: [String: Work] = [:]
         var lateWork: [String: Double] = [:]
         var counts: [String: Int] = [:]
+        var keys: [String: Int] = [:]
 
         mutating func addLate(gap: Double, mainCPU: Double, work pending: [String: Double]) {
             late += 1
@@ -124,12 +205,17 @@ final class StreamListFrameProbe: NSObject {
         previous = 0
         pending = [:]
         changeLogs = [:]
+        _ = SettingsKeyCounter.install
+        SettingsKeyCounter.shared.setActive(true)
         observers = Self.watchedNotifications.map { name, label in
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+                // Nuvio also posts it itself, without a store, after applying settings.
+                let counted = name == UserDefaults.didChangeNotification && note.object == nil
+                    ? "settings notices posted by Nuvio" : label
                 if Thread.isMainThread {
-                    MainActor.assumeIsolated { StreamListFrameProbe.shared.count(label) }
+                    MainActor.assumeIsolated { StreamListFrameProbe.shared.count(counted) }
                 } else {
-                    Task { @MainActor in StreamListFrameProbe.shared.count(label) }
+                    Task { @MainActor in StreamListFrameProbe.shared.count(counted) }
                 }
             }
         }
@@ -145,6 +231,8 @@ final class StreamListFrameProbe: NSObject {
         self.link = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers = []
+        total.keys.merge(SettingsKeyCounter.shared.take(), uniquingKeysWith: +)
+        SettingsKeyCounter.shared.setActive(false)
         guard summary else { return }
         let now = CACurrentMediaTime()
         Self.note("[ui] stream list closed · ", Self.describe(total, until: now))
@@ -180,6 +268,9 @@ final class StreamListFrameProbe: NSObject {
             total.addLate(gap: gap, mainCPU: busy, work: pending)
         }
         if now - window.start >= 2 {
+            let keys = SettingsKeyCounter.shared.take()
+            window.keys = keys
+            total.keys.merge(keys, uniquingKeysWith: +)
             if window.late > 0 {
                 Self.note("[ui] stream list ", Self.describe(window, until: now))
             }
@@ -216,6 +307,11 @@ final class StreamListFrameProbe: NSObject {
         }
         if !window.counts.isEmpty {
             lines.append("counts: " + window.counts.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)×" }.joined(separator: ", "))
+        }
+        if !window.keys.isEmpty {
+            lines.append("settings keys: " + window.keys.sorted { $0.value > $1.value }.prefix(12).map {
+                "\($0.key.suffix(48)) \($0.value)×"
+            }.joined(separator: ", "))
         }
         return lines
     }
