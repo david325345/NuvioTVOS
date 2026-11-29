@@ -191,6 +191,36 @@ final class StreamBadgeMixTests: XCTestCase {
         XCTAssertEqual(StreamBadgeMatcher.matchedBadges(for: remux, rules: rules).map(\.id), ["a-remux"], "the same again, from the cache")
     }
 
+    func testAPackOnBesideAnotherComesWithItsGroupsOffAndOnlyPickedGroupsAreMatched() {
+        let rules = rules
+        let packB = rules.imports[1]
+        var mix = StreamBadgeMix(packs: [packA]).turningOn(pack: packB)
+        XCTAssertTrue(mix.isOn(pack: packB.sourceUrl))
+        let groups = StreamBadgeLayout.groups(rules: rules, mix: mix)
+        XCTAssertEqual(groups.filter { $0.packURL == packB.sourceUrl }.map(\.isOn), [false, false, false])
+        XCTAssertEqual(groups.filter { $0.packURL == packA }.map(\.isOn), [true, true, true])
+
+        // Only Language from B: B's Atmos and 1080p aren't matched at all.
+        mix.hiddenGroups.removeAll { $0 == key(packB.sourceUrl, "lang") }
+        var withMix = rules
+        withMix.mix = mix
+        XCTAssertEqual(StreamBadgeMatcher.matchedBadges(for: stream, rules: withMix).map(\.id), ["a-1080", "a-web", "a-atmos", "b-eng"])
+
+        // Off and on again, its groups stay as they were.
+        mix.packs.removeAll { $0 == packB.sourceUrl }
+        let again = mix.turningOn(pack: packB)
+        XCTAssertEqual(again.hiddenGroups, mix.hiddenGroups)
+
+        // The first pack on comes with all its groups.
+        let first = StreamBadgeMix().turningOn(pack: packB)
+        XCTAssertEqual(first.hiddenGroups, [])
+        XCTAssertEqual(first.seenPacks, [packB.sourceUrl])
+
+        let allOff = first.settingAllGroups(of: packB, isOn: false)
+        XCTAssertEqual(allOff.hiddenGroups.count, 3)
+        XCTAssertEqual(allOff.settingAllGroups(of: packB, isOn: true).hiddenGroups, [])
+    }
+
     func testFiltersWithTheSameIdStayApart() {
         var rules = rules
         rules.imports[0].filters.append(

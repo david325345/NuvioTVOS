@@ -4762,16 +4762,20 @@ private struct StreamBadgeManager: View {
 
     @ViewBuilder
     private func packRows(rules: StreamBadgeRules, mix: StreamBadgeMix) -> some View {
-        StreamBadgeSectionTitle(title: L10n.string("tvos_settings_manage_badges_packs", fallback: "PACKS"))
+        StreamBadgeSectionTitle(
+            title: L10n.string("tvos_settings_manage_badges_packs", fallback: "PACKS"),
+            trailing: L10n.string("tvos_settings_manage_badges_hold", fallback: "Hold Select for more")
+        )
 
         ForEach(rules.imports) { pack in
             let isOn = mix.isOn(pack: pack.sourceUrl)
             StreamBadgeMixPackRow(
                 name: Self.packName(pack.sourceUrl),
-                detail: Self.packDetail(pack),
+                detail: Self.packDetail(pack, mix: mix),
                 isOn: isOn,
                 accentColor: accentColor,
                 onToggle: { StreamBadgeSettingsStore.setPackOn(pack.sourceUrl, isOn: !isOn) },
+                onAllGroups: { on in StreamBadgeSettingsStore.setAllGroups(ofPack: pack.sourceUrl, isOn: on) },
                 onDelete: { StreamBadgeSettingsStore.removePack(pack.sourceUrl) }
             )
         }
@@ -5035,11 +5039,17 @@ private struct StreamBadgeManager: View {
         return file.isEmpty ? (url.host ?? "Badge Pack") : file
     }
 
-    static func packDetail(_ pack: StreamBadgeImport) -> String {
-        let groups = Set(pack.filters.map(\.groupId)).count
+    static func packDetail(_ pack: StreamBadgeImport, mix: StreamBadgeMix) -> String {
+        let groups = StreamBadgeLayout.groups(of: pack, mix: mix)
+        guard mix.isOn(pack: pack.sourceUrl) else {
+            return String(
+                format: L10n.string("tvos_settings_manage_badges_pack_detail", fallback: "%d groups · %d badges"),
+                groups.count, pack.filters.count
+            )
+        }
         return String(
-            format: L10n.string("tvos_settings_manage_badges_pack_detail", fallback: "%d groups · %d badges"),
-            groups, pack.filters.count
+            format: L10n.string("tvos_settings_manage_badges_pack_detail_on", fallback: "%d of %d groups on · %d badges"),
+            groups.filter(\.isOn).count, groups.count, pack.filters.count
         )
     }
 
@@ -5418,6 +5428,7 @@ private struct StreamBadgeMixPackRow: View {
     let isOn: Bool
     let accentColor: Color
     let onToggle: () -> Void
+    let onAllGroups: (Bool) -> Void
     let onDelete: () -> Void
 
     @FocusState private var isFocused: Bool
@@ -5435,6 +5446,10 @@ private struct StreamBadgeMixPackRow: View {
             .focused($isFocused)
             .focusEffectDisabledIfAvailable()
             .entryLockable()
+            .contextMenu {
+                Button(L10n.string("tvos_settings_manage_badges_all_groups_on", fallback: "All Groups On")) { onAllGroups(true) }
+                Button(L10n.string("tvos_settings_manage_badges_all_groups_off", fallback: "All Groups Off")) { onAllGroups(false) }
+            }
 
             AddonReorderButton(systemImage: "trash", disabled: false, action: onDelete)
         }
