@@ -1,10 +1,10 @@
-name: Usenet check test (fork)
+name: Nuvio Test (fork)
 
-# Fork only, never part of a PR: the Usenet availability check (usenet-availability) on current main, as the
-# separate test app (Nuvio Test), to try the Usenet check on an Apple TV.
+# Fork only, never part of a PR: current main with the changes being tried, as the
+# separate test app (Nuvio Test), to try them on an Apple TV.
 on:
   push:
-    branches: [usenet-availability-test]
+    branches: [nuvio-test-main]
   workflow_dispatch:
 
 jobs:
@@ -87,6 +87,6 @@ jobs:
           bash scripts/build-ipa.sh 2>&1 | tee build.log
       - uses: actions/upload-artifact@v4
         with:
-          name: NuvioTV-Test-usenet-check-unsigned-ipa
+          name: NuvioTV-Test-unsigned-ipa
           path: build-ipa/NuvioTV-unsigned.ipa
           retention-days: 7
