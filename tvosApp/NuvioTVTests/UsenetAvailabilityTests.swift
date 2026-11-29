@@ -330,6 +330,24 @@ final class UsenetAvailabilityTests: XCTestCase {
         return NuvioStream(url: url, name: "Usenet", description: nil, addonName: "U", filename: filename, videoSize: size)
     }
 
+    func testAStreamsUsenetAddressIsParsedOnce() throws {
+        let stream = usenetStream("https://geek.example/api?t=get&id=77&apikey=K", filename: nil, size: nil)
+        let spec = try XCTUnwrap(UsenetAvailabilityChecker.spec(for: stream))
+        XCTAssertEqual(spec.nzbURL.absoluteString, "https://geek.example/api?t=get&id=77&apikey=K")
+        XCTAssertEqual(UsenetAvailabilityChecker.spec(for: stream), spec, "the same again, from the cache")
+        XCTAssertEqual(UsenetAvailabilityChecker.specs.spec(for: try XCTUnwrap(stream.url)), spec)
+        // Other streams don't get parsed at all.
+        let other = NuvioStream(url: "https://debrid.example/file.mkv", name: "RD", description: nil, addonName: "A")
+        XCTAssertNil(UsenetAvailabilityChecker.spec(for: other))
+        // A cache that starts over keeps answering.
+        let cache = UsenetSpecCache()
+        for index in 0...UsenetSpecCache.limit {
+            _ = cache.spec(for: "nuvio-usenet://x?nzb=https%3A%2F%2Fn.example%2F\(index)")
+        }
+        XCTAssertLessThanOrEqual(cache.count, UsenetSpecCache.limit)
+        XCTAssertEqual(cache.spec(for: try XCTUnwrap(stream.url)), spec)
+    }
+
     func testAnotherIndexersCopyHasTheSameNameAndSizeKey() throws {
         let geek = usenetStream("https://geek.example/api?t=get&id=1&apikey=K", filename: "Show.S01E02.1080p.WEB-DL-GRP", size: 1_500_000_000)
         let dog = usenetStream("https://dog.example/getnzb/abc", filename: "Show.S01E02.1080p.WEB-DL-GRP", size: 1_500_200_000)

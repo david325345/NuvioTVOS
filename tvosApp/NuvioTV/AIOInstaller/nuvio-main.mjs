@@ -199,6 +199,29 @@ function typeUsenetStreams(core) {
   };
 }
 
+// MARK: Subtitles attached to streams
+
+// AIOStreams takes an ordinary add-on stream's subtitle languages only from
+// its file and folder names (StreamParser.getSubtitles gives none), and reads
+// flags in its name or description as audio languages. A stream that comes
+// with its subtitles (`subtitles`, as NimeToDex NZB attaches the CZ/SK ones it
+// has for the episode) gets their languages counted too, as AIOStreams' own
+// PenguPlay preset does: formatters, filters and sorting then see them.
+// Presets with a getSubtitles of their own keep it.
+function countAttachedSubtitles(core) {
+  const parser = core.StreamParser && core.StreamParser.prototype;
+  if (!parser || typeof parser.getSubtitles !== 'function' || typeof parser.attachedSubtitleLanguages !== 'function') {
+    log('subtitles attached to streams stay uncounted: no StreamParser.attachedSubtitleLanguages in this AIOStreams');
+    return;
+  }
+  const getSubtitles = parser.getSubtitles;
+  parser.getSubtitles = function (stream, current) {
+    const own = getSubtitles.call(this, stream, current) || [];
+    const attached = Array.isArray(stream && stream.subtitles) ? this.attachedSubtitleLanguages(stream) || [] : [];
+    return attached.length ? [...new Set([...own, ...attached])] : own;
+  };
+}
+
 // MARK: Nuvio's plugins as add-ons
 
 // The "Nuvio plugins" card on the configuration page: every plugin set
@@ -383,6 +406,11 @@ async function holdStartupRefreshes() {
       typeUsenetStreams(core);
     } catch (error) {
       log(`Usenet streams of add-ons stay as AIOStreams types them: ${error && error.message ? error.message : error}`);
+    }
+    try {
+      countAttachedSubtitles(core);
+    } catch (error) {
+      log(`subtitles attached to streams stay uncounted: ${error && error.message ? error.message : error}`);
     }
     try {
       addNuvioPluginsPreset(core);
