@@ -418,6 +418,7 @@ enum SettingsKey {
     static let streamListSymbolIcons = "nuvio.tv.settings.playback.streamListSymbolIcons"
     static let streamListDetailSize = "nuvio.tv.settings.playback.streamListDetailSize"
     static let streamListBadgeSize = "nuvio.tv.settings.playback.streamListBadgeSize"
+    static let streamListBadgeSpacing = "nuvio.tv.settings.playback.streamListBadgeSpacing"
     static let streamListLogoSize = "nuvio.tv.settings.playback.streamListLogoSize"
     static let streamListSpacing = "nuvio.tv.settings.playback.streamListSpacing"
     static let streamListHeight = "nuvio.tv.settings.playback.streamListHeight"
@@ -581,7 +582,7 @@ enum SettingsKey {
         cachedOnlyStreams, preferHardwareDecodedStreams, preserveAddonStreamOrder, streamSortOption, streamBadgeRules, showFileSizeBadges, showAddonLogo, streamNuvioBadges, streamBadgePlacement,
         streamListTextScale, streamListCardSize, streamListWidth, streamListNameLines, streamListDescriptionLines, streamListEpisodeHeader, streamListExpandFocused, streamListHideFileSize,
         streamListHideAddonName, streamListHideDescription, streamListSymbolIcons,
-        streamListDetailSize, streamListBadgeSize, streamListLogoSize, streamListSpacing, streamListHeight,
+        streamListDetailSize, streamListBadgeSize, streamListBadgeSpacing, streamListLogoSize, streamListSpacing, streamListHeight,
         autoPlayNext, autoPlayNextCountdown, autoSkipIntro, autoSkipRecap, autoSkipOutro, autoSkipMovieCredits, streamAutoPlayPreferBingeGroup, streamAutoPlayReuseBingeGroup, postPlayRecommendationsEnabled, trailersEnabled, backgroundTrailersEnabled, trailerPreviewSound, trailerSound, trailerDelay, trailerSource, trailerLanguage,
         focusedPosterBackdropEnabled, focusedPosterBackdropDelay, audioLanguage,
         subtitleLanguages, subtitleLanguage, subtitleLanguageSecondary, subtitleLanguageTertiary,
@@ -4382,6 +4383,7 @@ private struct StreamListStyleEditor: View {
     @AppStorage(SettingsKey.streamListTextScale) private var textScale = 100
     @AppStorage(SettingsKey.streamListDetailSize) private var detailSize = StreamListStyle.Step.standard.rawValue
     @AppStorage(SettingsKey.streamListBadgeSize) private var badgeSize = StreamListStyle.Step.standard.rawValue
+    @AppStorage(SettingsKey.streamListBadgeSpacing) private var badgeSpacing = StreamListStyle.Spacing.standard.rawValue
     @AppStorage(SettingsKey.streamListLogoSize) private var logoSize = StreamListStyle.Step.standard.rawValue
     @AppStorage(SettingsKey.showAddonLogo) private var showAddonLogo = false
     @AppStorage(SettingsKey.streamNuvioBadges) private var nuvioBadges = false
@@ -4412,7 +4414,7 @@ private struct StreamListStyleEditor: View {
             hideDescription: hideDescription,
             symbolIcons: symbolIcons,
             detailSize: detailSize, badgeSize: badgeSize, logoSize: logoSize,
-            spacing: spacing, height: height)
+            spacing: spacing, height: height, badgeSpacing: badgeSpacing)
     }
 
     var body: some View {
@@ -4626,6 +4628,7 @@ private struct StreamListStyleEditor: View {
         textScale = 100
         detailSize = StreamListStyle.Step.standard.rawValue
         badgeSize = StreamListStyle.Step.standard.rawValue
+        badgeSpacing = StreamListStyle.Spacing.standard.rawValue
         logoSize = StreamListStyle.Step.standard.rawValue
         showAddonLogo = false
         StreamBadgeSettingsStore.setShowAddonLogo(false)
@@ -4664,6 +4667,7 @@ private struct StreamBadgeManager: View {
     @AppStorage(SettingsKey.amoled) private var amoled = false
     @AppStorage(SettingsKey.bodyColor) private var bodyColor = SettingsBackground.charcoal.rawValue
     @AppStorage(SettingsKey.streamListBadgeSize) private var badgeSize = StreamListStyle.Step.standard.rawValue
+    @AppStorage(SettingsKey.streamListBadgeSpacing) private var badgeSpacing = StreamListStyle.Spacing.standard.rawValue
     @AppStorage(SettingsKey.showAddonLogo) private var showAddonLogo = false
     @AppStorage(SettingsKey.streamNuvioBadges) private var nuvioBadges = false
     @AppStorage(SettingsKey.streamBadgePlacement) private var placement = StreamBadgePlacement.bottom.rawValue
@@ -4691,28 +4695,37 @@ private struct StreamBadgeManager: View {
                     .ignoresSafeArea()
 
                 HStack(alignment: .top, spacing: 48) {
-                    ScrollView(showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 14) {
-                            StreamBadgeEditorTitle(
-                                title: L10n.string("tvos_settings_manage_badges", fallback: "Manage Badges"),
-                                subtitle: L10n.string("tvos_settings_manage_badges_subtitle", fallback: "The groups' order is the badges' order on a card")
-                            )
+                    ScrollViewReader { scroller in
+                        ScrollView(showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 14) {
+                                StreamBadgeEditorTitle(
+                                    title: L10n.string("tvos_settings_manage_badges", fallback: "Manage Badges"),
+                                    subtitle: L10n.string("tvos_settings_manage_badges_subtitle", fallback: "The groups' order is the badges' order on a card")
+                                )
 
-                            Group {
-                                packRows(rules: rules, mix: mix)
+                                Group {
+                                    packRows(rules: rules, mix: mix)
+                                }
+                                .disabled(movingGroup != nil)
+                                .opacity(movingGroup != nil ? 0.5 : 1)
+
+                                groupRows(groups)
+
+                                Group {
+                                    displayRows(mix: mix)
+                                }
+                                .disabled(movingGroup != nil)
+                                .opacity(movingGroup != nil ? 0.5 : 1)
                             }
-                            .disabled(movingGroup != nil)
-                            .opacity(movingGroup != nil ? 0.5 : 1)
-
-                            groupRows(groups)
-
-                            Group {
-                                displayRows(mix: mix)
-                            }
-                            .disabled(movingGroup != nil)
-                            .opacity(movingGroup != nil ? 0.5 : 1)
+                            .padding(.vertical, 38)
                         }
-                        .padding(.vertical, 38)
+                        // A moved row keeps the focus, so the list doesn't follow it by itself.
+                        .onChange(of: revision) { _, _ in
+                            guard let movingGroup else { return }
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                scroller.scrollTo(movingGroup, anchor: .center)
+                            }
+                        }
                     }
                     .frame(width: 640)
                     .focusSection()
@@ -4720,7 +4733,7 @@ private struct StreamBadgeManager: View {
                     StreamBadgePreviewColumn(
                         showAddonLogo: showAddonLogo,
                         width: previewWidth,
-                        refreshKey: "\(revision)_\(showAddonLogo)_\(nuvioBadges)_\(badgeSize)_\(placement)"
+                        refreshKey: "\(revision)_\(showAddonLogo)_\(nuvioBadges)_\(badgeSize)_\(badgeSpacing)_\(placement)"
                     )
                 }
                 .padding(.horizontal, 64)
@@ -4832,6 +4845,7 @@ private struct StreamBadgeManager: View {
                 onMoveToEnd: { top in moveToEnd(group.key, top: top) },
                 onMoveCommand: { direction in step(direction) }
             )
+            .id(group.key)
             .disabled(isDimmed)
             .opacity(isDimmed ? 0.5 : 1)
         }
@@ -4927,6 +4941,21 @@ private struct StreamBadgeManager: View {
                 }
             ),
             options: StreamListStyle.Step.allCases.map(\.label),
+            accentColor: accentColor
+        )
+
+        SettingsOptionRow(
+            title: L10n.string("tvos_settings_manage_badges_spacing", fallback: "Badge Spacing"),
+            subtitle: L10n.string("tvos_settings_manage_badges_spacing_subtitle", fallback: "The space between two badges on a card"),
+            selection: Binding(
+                get: { (StreamListStyle.Spacing(rawValue: badgeSpacing) ?? .standard).label },
+                set: { label in
+                    if let choice = StreamListStyle.Spacing.allCases.first(where: { $0.label == label }) {
+                        badgeSpacing = choice.rawValue
+                    }
+                }
+            ),
+            options: StreamListStyle.Spacing.allCases.map(\.label),
             accentColor: accentColor
         )
 
@@ -5041,18 +5070,26 @@ private struct StreamBadgeGroupEditor: View {
                     .ignoresSafeArea()
 
                 HStack(alignment: .top, spacing: 48) {
-                    ScrollView(showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 14) {
-                            if let index {
-                                content(group: groups[index], index: index, groups: groups)
-                            } else {
-                                StreamBadgeEditorTitle(
-                                    title: L10n.string("tvos_settings_manage_badges_group_gone", fallback: "Group Not Shown"),
-                                    subtitle: L10n.string("tvos_settings_manage_badges_group_gone_subtitle", fallback: "Its pack is off or was removed")
-                                )
+                    ScrollViewReader { scroller in
+                        ScrollView(showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 14) {
+                                if let index {
+                                    content(group: groups[index], index: index, groups: groups)
+                                } else {
+                                    StreamBadgeEditorTitle(
+                                        title: L10n.string("tvos_settings_manage_badges_group_gone", fallback: "Group Not Shown"),
+                                        subtitle: L10n.string("tvos_settings_manage_badges_group_gone_subtitle", fallback: "Its pack is off or was removed")
+                                    )
+                                }
+                            }
+                            .padding(.vertical, 38)
+                        }
+                        .onChange(of: revision) { _, _ in
+                            guard let movingBadge else { return }
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                scroller.scrollTo(movingBadge, anchor: .center)
                             }
                         }
-                        .padding(.vertical, 38)
                     }
                     .frame(width: 640)
                     .focusSection()
@@ -5127,6 +5164,7 @@ private struct StreamBadgeGroupEditor: View {
                 onMoveToEnd: { top in moveToEnd(badge.key, top: top) },
                 onMoveCommand: { direction in step(direction) }
             )
+            .id(badge.key)
             .disabled(isDimmed)
             .opacity(isDimmed ? 0.5 : 1)
         }
@@ -5444,8 +5482,6 @@ private struct StreamBadgeGroupRow: View {
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(accentColor)
             }
-            .scaleEffect(isMoving ? 1.03 : 1)
-            .shadow(color: .black.opacity(isMoving ? 0.6 : 0), radius: 18, y: 10)
         }
         .buttonStyle(PosterCardButtonStyle())
         .focused(focus, equals: group.key)
@@ -5516,8 +5552,6 @@ private struct StreamBadgeBadgeRow: View {
 
                 StreamBadgeSwitch(isOn: badge.isOn, accentColor: accentColor)
             }
-            .scaleEffect(isMoving ? 1.03 : 1)
-            .shadow(color: .black.opacity(isMoving ? 0.6 : 0), radius: 18, y: 10)
         }
         .buttonStyle(PosterCardButtonStyle())
         .focused(focus, equals: badge.key)
