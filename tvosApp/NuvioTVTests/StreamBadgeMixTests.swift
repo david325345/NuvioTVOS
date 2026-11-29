@@ -156,6 +156,18 @@ final class StreamBadgeMixTests: XCTestCase {
         XCTAssertEqual(mix.hiddenBadges.count, 1)
     }
 
+    func testBadgeSpacingIsReadFromSettings() throws {
+        let suite = "StreamBadgeMixTests.\(UUID().uuidString)"
+        let settings = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(StreamListStyle.current(in: settings).badgeGapFactor, 1)
+        settings.set(StreamListStyle.Spacing.tight.rawValue, forKey: SettingsKey.streamListBadgeSpacing)
+        XCTAssertEqual(StreamListStyle.current(in: settings).badgeSpacing, .tight)
+        XCTAssertLessThan(StreamListStyle.current(in: settings).badgeGapFactor, 1)
+        settings.set(StreamListStyle.Spacing.loose.rawValue, forKey: SettingsKey.streamListBadgeSpacing)
+        XCTAssertGreaterThan(StreamListStyle.current(in: settings).badgeGapFactor, 1)
+    }
+
     func testFiltersWithTheSameIdStayApart() {
         var rules = rules
         rules.imports[0].filters.append(

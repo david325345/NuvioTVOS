@@ -1733,7 +1733,9 @@ enum StreamBadgeMatcher {
 
     private static var regexCache: [String: CachedRegex] = [:]
     private static var invalidPatterns: Set<String> = []
-    private static let regexCacheLimit = 512
+    /// Above the rules of five packs together: when the cache filled, it was emptied and every
+    /// card compiled its rules again, so with several packs on the badges came late.
+    private static let regexCacheLimit = 4096
 
     static func matchedBadges(for stream: NuvioStream, rules: StreamBadgeRules) -> [StreamBadgeFilter] {
         if let mix = rules.mix {
