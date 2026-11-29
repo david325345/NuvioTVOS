@@ -168,6 +168,29 @@ final class StreamBadgeMixTests: XCTestCase {
         XCTAssertGreaterThan(StreamListStyle.current(in: settings).badgeGapFactor, 1)
     }
 
+    func testALeadingMatchAnythingIsDroppedOnlyWhereItAddsNothing() {
+        XCTAssertEqual(StreamBadgeMatcher.droppingLeadingAnyText(#"(?is)^.*(?:\bremux\b)"#), #"(?is)(?:\bremux\b)"#)
+        XCTAssertEqual(StreamBadgeMatcher.droppingLeadingAnyText(#"(?si)^.*?\bdv\b"#), #"(?si)\bdv\b"#)
+        for kept in [#"(?i)^.*remux"#, #"^.*remux"#, #"(?is)^(?!.*remux).*web"#, #"(?is)^.*+remux"#, #"(?i-s)^.*remux"#, #"(?is)^.*"#] {
+            XCTAssertEqual(StreamBadgeMatcher.droppingLeadingAnyText(kept), kept)
+        }
+
+        var rules = rules
+        rules.imports[0].filters = [
+            filter("a-remux", group: "src", name: "REMUX", pattern: #"(?is)^.*(?:\bremux\b)"#, image: "a-remux")
+        ]
+        rules.mix = StreamBadgeMix(packs: [packA])
+        let remux = NuvioStream(
+            url: "https://cdn.example/b.mkv",
+            name: "2160p",
+            description: "Size 60 GB\nShow.S01E02.2160p.BluRay.REMUX.HEVC",
+            addonName: "Torrentio"
+        )
+        XCTAssertEqual(StreamBadgeMatcher.matchedBadges(for: remux, rules: rules).map(\.id), ["a-remux"])
+        XCTAssertEqual(StreamBadgeMatcher.matchedBadges(for: stream, rules: rules).map(\.id), [])
+        XCTAssertEqual(StreamBadgeMatcher.matchedBadges(for: remux, rules: rules).map(\.id), ["a-remux"], "the same again, from the cache")
+    }
+
     func testFiltersWithTheSameIdStayApart() {
         var rules = rules
         rules.imports[0].filters.append(

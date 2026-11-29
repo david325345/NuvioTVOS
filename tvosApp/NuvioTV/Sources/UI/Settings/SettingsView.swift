@@ -4673,20 +4673,21 @@ private struct StreamBadgeManager: View {
     @AppStorage(SettingsKey.streamBadgePlacement) private var placement = StreamBadgePlacement.bottom.rawValue
 
     @State private var revision = 0
+    /// The rules as last read; read again when the badge settings change, not on every redraw.
+    @State private var rules = StreamBadgeSettingsStore.snapshot.rules
     @State private var packURL = ""
     @State private var importError: String?
     @State private var isImporting = false
     @State private var openGroup: OpenGroup?
     /// The group being moved (Up and Down move it, Select drops it, Menu puts it back).
+    /// While it moves, the order is kept here and saved once, when it is dropped.
     @State private var movingGroup: String?
-    @State private var orderBeforeMove: [String] = []
+    @State private var movingOrder: [String] = []
     @FocusState private var focusedGroup: String?
 
     var body: some View {
-        let _ = revision
-        let rules = StreamBadgeSettingsStore.snapshot.rules
         let mix = rules.mix ?? StreamBadgeSettingsStore.seededMix(for: rules)
-        let groups = StreamBadgeLayout.groups(rules: rules, mix: mix)
+        let groups = Self.ordered(StreamBadgeLayout.groups(rules: rules, mix: mix), by: movingGroup == nil ? [] : movingOrder)
 
         GeometryReader { proxy in
             let previewWidth = max(proxy.size.width - 64 - 640 - 48 - 64, 400)
@@ -4719,11 +4720,12 @@ private struct StreamBadgeManager: View {
                             }
                             .padding(.vertical, 38)
                         }
-                        // A moved row keeps the focus, so the list doesn't follow it by itself.
-                        .onChange(of: revision) { _, _ in
+                        // A moved row keeps the focus, so the list doesn't follow it by itself:
+                        // scroll just enough to keep it on screen.
+                        .onChange(of: movingOrder) { _, _ in
                             guard let movingGroup else { return }
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                scroller.scrollTo(movingGroup, anchor: .center)
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                scroller.scrollTo(movingGroup)
                             }
                         }
                     }
@@ -4747,6 +4749,7 @@ private struct StreamBadgeManager: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: StreamBadgeSettingsStore.changedNotification).receive(on: RunLoop.main)) { _ in
+            rules = StreamBadgeSettingsStore.snapshot.rules
             revision &+= 1
         }
         .fullScreenCover(item: $openGroup) { open in
@@ -4835,7 +4838,7 @@ private struct StreamBadgeManager: View {
                 accentColor: accentColor,
                 action: {
                     if movingGroup != nil {
-                        movingGroup = nil
+                        dropMove()
                     } else {
                         openGroup = OpenGroup(id: group.key)
                     }
@@ -4851,31 +4854,52 @@ private struct StreamBadgeManager: View {
         }
     }
 
+    /// `groups` in `order` (keys), the rest after them; `order` empty: as they are.
+    static func ordered<Item: Identifiable>(_ items: [Item], by order: [String]) -> [Item] where Item.ID == String {
+        guard !order.isEmpty else { return items }
+        var rank: [String: Int] = [:]
+        for (index, key) in order.enumerated() where rank[key] == nil { rank[key] = index }
+        return items.enumerated().sorted { lhs, rhs in
+            switch (rank[lhs.element.id], rank[rhs.element.id]) {
+            case let (left?, right?): return left < right
+            case (.some, .none): return true
+            case (.none, .some): return false
+            case (.none, .none): return lhs.offset < rhs.offset
+            }
+        }.map(\.element)
+    }
+
     private func currentGroupKeys() -> [String] {
-        let rules = StreamBadgeSettingsStore.snapshot.rules
         let mix = rules.mix ?? StreamBadgeSettingsStore.seededMix(for: rules)
         return StreamBadgeLayout.groups(rules: rules, mix: mix).map(\.key)
     }
 
     private func startMove(_ key: String) {
-        orderBeforeMove = currentGroupKeys()
+        movingOrder = currentGroupKeys()
         movingGroup = key
         focusedGroup = key
     }
 
     private func step(_ direction: MoveCommandDirection) {
-        guard let moving = movingGroup else { return }
-        var keys = currentGroupKeys()
-        guard let index = keys.firstIndex(of: moving) else { return }
+        guard let moving = movingGroup, let index = movingOrder.firstIndex(of: moving) else { return }
         let target: Int
         switch direction {
         case .up: target = index - 1
         case .down: target = index + 1
         default: return
         }
-        guard keys.indices.contains(target) else { return }
-        keys.swapAt(index, target)
-        StreamBadgeSettingsStore.setGroupOrder(keys)
+        guard movingOrder.indices.contains(target) else { return }
+        withAnimation(.easeInOut(duration: 0.15)) {
+            movingOrder.swapAt(index, target)
+        }
+    }
+
+    private func dropMove() {
+        let order = movingOrder
+        movingGroup = nil
+        if order != currentGroupKeys() {
+            StreamBadgeSettingsStore.setGroupOrder(order)
+        }
     }
 
     private func moveToEnd(_ key: String, top: Bool) {
@@ -4887,9 +4911,6 @@ private struct StreamBadgeManager: View {
     }
 
     private func cancelMove() {
-        if !orderBeforeMove.isEmpty {
-            StreamBadgeSettingsStore.setGroupOrder(orderBeforeMove)
-        }
         movingGroup = nil
     }
 
@@ -5052,13 +5073,13 @@ private struct StreamBadgeGroupEditor: View {
     @AppStorage(SettingsKey.showAddonLogo) private var showAddonLogo = false
 
     @State private var revision = 0
+    @State private var rules = StreamBadgeSettingsStore.snapshot.rules
+    /// The badge being moved; while it moves, the order is kept here and saved on drop.
     @State private var movingBadge: String?
-    @State private var orderBeforeMove: [String] = []
+    @State private var movingOrder: [String] = []
     @FocusState private var focusedBadge: String?
 
     var body: some View {
-        let _ = revision
-        let rules = StreamBadgeSettingsStore.snapshot.rules
         let mix = rules.mix ?? StreamBadgeSettingsStore.seededMix(for: rules)
         let groups = StreamBadgeLayout.groups(rules: rules, mix: mix)
         let index = groups.firstIndex { $0.key == groupKey }
@@ -5084,10 +5105,10 @@ private struct StreamBadgeGroupEditor: View {
                             }
                             .padding(.vertical, 38)
                         }
-                        .onChange(of: revision) { _, _ in
+                        .onChange(of: movingOrder) { _, _ in
                             guard let movingBadge else { return }
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                scroller.scrollTo(movingBadge, anchor: .center)
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                scroller.scrollTo(movingBadge)
                             }
                         }
                     }
@@ -5111,6 +5132,7 @@ private struct StreamBadgeGroupEditor: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: StreamBadgeSettingsStore.changedNotification).receive(on: RunLoop.main)) { _ in
+            rules = StreamBadgeSettingsStore.snapshot.rules
             revision &+= 1
         }
     }
@@ -5144,7 +5166,7 @@ private struct StreamBadgeGroupEditor: View {
                 : L10n.string("tvos_settings_manage_badges_moving", fallback: "Up and Down move it · Select drops it")
         )
 
-        ForEach(group.badges) { badge in
+        ForEach(StreamBadgeManager.ordered(group.badges, by: movingBadge == nil ? [] : movingOrder)) { badge in
             let isMoving = movingBadge == badge.key
             let isDimmed = movingBadge != nil && !isMoving
             StreamBadgeBadgeRow(
@@ -5155,7 +5177,7 @@ private struct StreamBadgeGroupEditor: View {
                 accentColor: accentColor,
                 action: {
                     if movingBadge != nil {
-                        movingBadge = nil
+                        dropMove()
                     } else {
                         StreamBadgeSettingsStore.setBadgeOn(group: group.key, badge: badge.key, isOn: !badge.isOn)
                     }
@@ -5209,7 +5231,6 @@ private struct StreamBadgeGroupEditor: View {
     }
 
     private func currentBadgeKeys() -> [String] {
-        let rules = StreamBadgeSettingsStore.snapshot.rules
         let mix = rules.mix ?? StreamBadgeSettingsStore.seededMix(for: rules)
         return StreamBadgeLayout.groups(rules: rules, mix: mix)
             .first { $0.key == groupKey }?
@@ -5217,24 +5238,31 @@ private struct StreamBadgeGroupEditor: View {
     }
 
     private func startMove(_ key: String) {
-        orderBeforeMove = currentBadgeKeys()
+        movingOrder = currentBadgeKeys()
         movingBadge = key
         focusedBadge = key
     }
 
     private func step(_ direction: MoveCommandDirection) {
-        guard let moving = movingBadge else { return }
-        var keys = currentBadgeKeys()
-        guard let index = keys.firstIndex(of: moving) else { return }
+        guard let moving = movingBadge, let index = movingOrder.firstIndex(of: moving) else { return }
         let target: Int
         switch direction {
         case .up: target = index - 1
         case .down: target = index + 1
         default: return
         }
-        guard keys.indices.contains(target) else { return }
-        keys.swapAt(index, target)
-        StreamBadgeSettingsStore.setBadgeOrder(group: groupKey, badges: keys)
+        guard movingOrder.indices.contains(target) else { return }
+        withAnimation(.easeInOut(duration: 0.15)) {
+            movingOrder.swapAt(index, target)
+        }
+    }
+
+    private func dropMove() {
+        let order = movingOrder
+        movingBadge = nil
+        if order != currentBadgeKeys() {
+            StreamBadgeSettingsStore.setBadgeOrder(group: groupKey, badges: order)
+        }
     }
 
     private func moveToEnd(_ key: String, top: Bool) {
@@ -5246,9 +5274,6 @@ private struct StreamBadgeGroupEditor: View {
     }
 
     private func cancelMove() {
-        if !orderBeforeMove.isEmpty {
-            StreamBadgeSettingsStore.setBadgeOrder(group: groupKey, badges: orderBeforeMove)
-        }
         movingBadge = nil
     }
 }
