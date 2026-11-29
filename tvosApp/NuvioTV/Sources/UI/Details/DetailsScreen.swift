@@ -278,7 +278,16 @@ struct DetailsScreen: View {
     /// title is read, a moment later) would flash; it shows only if loading takes longer.
     @State private var showsLoadingSpinner = false
 
+    // Test build: how long SwiftUI takes to compute this body (StreamListFrameProbe, fork only).
     var body: some View {
+        let started = StreamListFrameProbe.now
+        let content = timedDetailsBody
+        let _ = StreamListFrameProbe.shared.record("details body", since: started)
+        content
+    }
+
+    @ViewBuilder
+    private var timedDetailsBody: some View {
         ZStack {
             if viewModel.uiState.isLoading {
                 ProgressView()
@@ -1121,6 +1130,8 @@ struct DetailsScreen: View {
     }
 
     private func performBackgroundAutoSelectionAndPreResolution() {
+        let started = StreamListFrameProbe.now
+        defer { StreamListFrameProbe.shared.record("prefetch", since: started) }
         guard isDetailsPlaybackContextActive, !didHandOffPlayback else { return }
         guard backgroundStreamPreFetch else {
             resetPreResolutionCandidate()
@@ -1253,6 +1264,8 @@ struct DetailsScreen: View {
         meta: NuvioMeta,
         smartStreamSelection: Bool
     ) {
+        let started = StreamListFrameProbe.now
+        defer { StreamListFrameProbe.shared.record("prefetch", since: started) }
         guard backgroundStreamPreFetch else {
             resetPreResolutionCandidate()
             return
@@ -12899,7 +12912,16 @@ private struct TvStreamPickerOverlay: View {
         )
     }
 
+    // Test build: how long SwiftUI takes to compute this body (StreamListFrameProbe, fork only).
     var body: some View {
+        let started = StreamListFrameProbe.now
+        let content = timedListBody
+        let _ = StreamListFrameProbe.shared.record("list body", since: started)
+        content
+    }
+
+    @ViewBuilder
+    private var timedListBody: some View {
         GeometryReader { proxy in
             // Keep the picker anchored to a stable top inset. A centered stack
             // can be displaced when tvOS gives the full-screen cover an
@@ -13190,6 +13212,8 @@ private struct TvStreamPickerOverlay: View {
 
     /// Rebuilds the cached list only when derivation inputs actually change.
     private func refreshDisplayedStreamsIfNeeded() {
+        let started = StreamListFrameProbe.now
+        defer { StreamListFrameProbe.shared.record("list rebuild", since: started) }
         let key = listCacheKey
         guard key != displayedStreamsCacheKey else {
             refreshLastPlayedSourceMatch(in: displayedStreams, rowFocusIDs: displayedStreamRowFocusIDs)
@@ -13321,6 +13345,7 @@ private struct TvStreamPickerOverlay: View {
                   cacheKey == streamCardPresentationCacheKey else { return }
             var updatedPresentations = streamCardPresentations
             updatedPresentations.merge(batchPresentations) { _, new in new }
+            StreamListFrameProbe.shared.count("card updates")
             streamCardPresentations = updatedPresentations
         }
     }
@@ -13419,6 +13444,8 @@ private struct TvStreamPickerOverlay: View {
     }
 
     private func refreshSpoilerEvidence(refreshCompletedLedgerEvidence: Bool = false) {
+        let started = StreamListFrameProbe.now
+        defer { StreamListFrameProbe.shared.record("spoilers", since: started) }
         var ledgerEvidenceChanged = false
         if refreshCompletedLedgerEvidence || !hasCachedCompletedLedgerEvidence {
             let latestEvidence = EpisodeSpoilerPolicy.completedLedgerEpisodeKeysByContentID()
@@ -14620,7 +14647,16 @@ private struct TvStreamCard: View {
         )
     }
 
+    // Test build: how long SwiftUI takes to compute this body (StreamListFrameProbe, fork only).
     var body: some View {
+        let started = StreamListFrameProbe.now
+        let content = timedCardBody
+        let _ = StreamListFrameProbe.shared.record("card body", since: started)
+        content
+    }
+
+    @ViewBuilder
+    private var timedCardBody: some View {
         let showImportedBadges = !importedBadges.isEmpty || !nuvioBadges.isEmpty || fileSizeLabel != nil
         let metrics = style.metrics
         let looksFocused = isFocused || previewFocused

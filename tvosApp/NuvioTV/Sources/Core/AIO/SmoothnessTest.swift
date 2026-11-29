@@ -22,14 +22,23 @@ enum SmoothnessTest {
 }
 
 /// While the stream list is open: frames that came late, how much of that time the
-/// main thread itself was computing (else it waited or was not given a core), and
-/// Nuvio's CPU use, every 2 s that had late frames, and a summary when it closes.
+/// main thread itself was computing (else it waited or was not given a core), which
+/// of the measured main-thread work fell into those frames, and Nuvio's CPU use,
+/// every 2 s that had late frames, and a summary when it closes.
 @MainActor
 final class StreamListFrameProbe: NSObject {
     static let shared = StreamListFrameProbe()
 
     /// The add-ons still answering, set by the stream list.
     var loading: [String] = []
+
+    nonisolated static var now: CFTimeInterval { CACurrentMediaTime() }
+
+    private struct Work {
+        var count = 0
+        var time: Double = 0
+        var longest: Double = 0
+    }
 
     private struct Window {
         var start: CFTimeInterval = 0
@@ -40,12 +49,24 @@ final class StreamListFrameProbe: NSObject {
         var lateMainCPU: Double = 0
         var processCPUStart: Double = 0
         var loadingSeen: Set<String> = []
+        var work: [String: Work] = [:]
+        var lateWork: [String: Double] = [:]
+        var counts: [String: Int] = [:]
 
-        mutating func addLate(gap: Double, mainCPU: Double) {
+        mutating func addLate(gap: Double, mainCPU: Double, work pending: [String: Double]) {
             late += 1
             longest = max(longest, gap)
             lateTime += gap
             lateMainCPU += mainCPU
+            lateWork.merge(pending, uniquingKeysWith: +)
+        }
+
+        mutating func addWork(_ name: String, time: Double) {
+            var item = work[name] ?? Work()
+            item.count += 1
+            item.time += time
+            item.longest = max(item.longest, time)
+            work[name] = item
         }
     }
 
@@ -54,6 +75,24 @@ final class StreamListFrameProbe: NSObject {
     private var previousMainCPU: Double = 0
     private var window = Window()
     private var total = Window()
+    /// Work measured since the last frame.
+    private var pending: [String: Double] = [:]
+
+    /// Main-thread work by name, from `started` (`StreamListFrameProbe.now`) until now.
+    func record(_ name: String, since started: CFTimeInterval) {
+        guard link != nil else { return }
+        let time = CACurrentMediaTime() - started
+        window.addWork(name, time: time)
+        total.addWork(name, time: time)
+        pending[name, default: 0] += time
+    }
+
+    /// How often something happened (a view's body computed, a list update) while the list is open.
+    func count(_ name: String) {
+        guard link != nil else { return }
+        window.counts[name, default: 0] += 1
+        total.counts[name, default: 0] += 1
+    }
 
     func start() {
         stop(summary: false)
@@ -61,6 +100,7 @@ final class StreamListFrameProbe: NSObject {
         link.add(to: .main, forMode: .common)
         self.link = link
         previous = 0
+        pending = [:]
         let now = CACurrentMediaTime()
         window = Window(start: now, processCPUStart: Self.processCPU())
         total = window
@@ -82,6 +122,7 @@ final class StreamListFrameProbe: NSObject {
         defer {
             previous = now
             previousMainCPU = mainCPU
+            pending = [:]
         }
         guard previous > 0 else { return }
         let frame = max(link.targetTimestamp - link.timestamp, 1.0 / 60)
@@ -94,8 +135,8 @@ final class StreamListFrameProbe: NSObject {
         }
         if gap > frame * 1.5 {
             let busy = max(0, mainCPU - previousMainCPU)
-            window.addLate(gap: gap, mainCPU: busy)
-            total.addLate(gap: gap, mainCPU: busy)
+            window.addLate(gap: gap, mainCPU: busy, work: pending)
+            total.addLate(gap: gap, mainCPU: busy, work: pending)
         }
         if now - window.start >= 2 {
             if window.late > 0 {
@@ -115,11 +156,30 @@ final class StreamListFrameProbe: NSObject {
                 window.lateTime > 0 ? min(100, window.lateMainCPU / window.lateTime * 100) : 0
             )
         }
+        if window.late > 0 {
+            let measured = window.lateWork.values.reduce(0, +)
+            var parts = window.lateWork.sorted { $0.value > $1.value }
+                .map { "\($0.key) " + Self.ms($0.value) }
+            parts.append("other (layout, drawing…) " + Self.ms(max(0, window.lateMainCPU - measured)))
+            text += " · late frames' main thread \(Self.ms(window.lateMainCPU)) ms: " + parts.joined(separator: ", ")
+        }
+        if !window.work.isEmpty {
+            text += " · work: " + window.work.sorted { $0.value.time > $1.value.time }.map {
+                "\($0.key) \($0.value.count)× \(Self.ms($0.value.time)) ms (longest \(Self.ms($0.value.longest)))"
+            }.joined(separator: ", ")
+        }
+        if !window.counts.isEmpty {
+            text += " · " + window.counts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)×" }.joined(separator: ", ")
+        }
         text += String(format: " · Nuvio CPU %.1f cores", max(0, processCPU() - window.processCPUStart) / seconds)
         if !window.loadingSeen.isEmpty {
             text += " · still answering: " + window.loadingSeen.sorted().joined(separator: ", ")
         }
         return text
+    }
+
+    private static func ms(_ seconds: Double) -> String {
+        String(format: "%.0f", seconds * 1000)
     }
 
     /// The calling thread's CPU time, in seconds.

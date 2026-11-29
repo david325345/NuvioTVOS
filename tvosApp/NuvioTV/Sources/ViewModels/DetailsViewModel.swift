@@ -1558,6 +1558,7 @@ class DetailsViewModel: ObservableObject {
         nextState.streamsRevision = snapshot.revision
         nextState.isLoadingStreams = snapshot.isAnyLoading || !snapshot.hasResolvedTargets
         nextState.streamsEmptyReason = snapshot.emptyStateReason
+        StreamListFrameProbe.shared.count("stream updates")
         uiState = nextState
     }
 
