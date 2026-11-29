@@ -1048,13 +1048,17 @@ final class ExternalPlayerInstallCache {
     func isInstalled(_ player: ExternalPlayer) -> Bool {
         guard let scheme = player.probeScheme, let url = URL(string: "\(scheme)://") else { return true }
         if let known = installed[player] { return known }
+        let started = StreamListFrameProbe.now
         let answer = probe(url)
+        StreamListFrameProbe.shared.record("player check", since: started)  // test build (fork only)
         installed[player] = answer
         return answer
     }
 
     func menuIcon(_ player: ExternalPlayer) -> UIImage? {
         if let icon = icons[player] { return icon }
+        let started = StreamListFrameProbe.now
+        defer { StreamListFrameProbe.shared.record("player icon", since: started) }  // test build (fork only)
         guard let icon = UIImage(named: player.iconAssetName) else { return nil }
         let drawn: UIImage
         if isInstalled(player) {
