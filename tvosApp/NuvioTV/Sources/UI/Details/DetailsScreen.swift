@@ -13146,9 +13146,7 @@ private struct TvStreamPickerOverlay: View {
 
     /// The first Usenet stream of the list, for `UsenetEngineManager.connectAhead`.
     private var firstUsenetStreamSpec: UsenetStreamSpec? {
-        activeSourceRows.lazy
-            .compactMap { $0.directURL.flatMap(URL.init(string:)).flatMap(UsenetStreamSpec.init(url:)) }
-            .first
+        activeSourceRows.lazy.compactMap(UsenetAvailabilityChecker.spec(for:)).first
     }
 
     private var activeSourceRowFocusIDs: [String] {

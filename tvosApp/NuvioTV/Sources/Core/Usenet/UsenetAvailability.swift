@@ -372,9 +372,18 @@ final class UsenetAvailabilityChecker: ObservableObject {
         }
     }
 
+    /// The stream's Usenet address, parsed once per address. The stream list asks on
+    /// every render, focus moves included (each card's check, the streams to check,
+    /// connecting ahead), for every stream; parsing the long address each time showed in
+    /// scrolling. Other streams are passed by on their scheme alone (the address as
+    /// `directURL` gives it, without its torrent parsing: a Usenet one is never a torrent).
     nonisolated static func spec(for stream: NuvioStream) -> UsenetStreamSpec? {
-        stream.directURL.flatMap(URL.init(string:)).flatMap(UsenetStreamSpec.init(url:))
+        guard let address = stream.url?.trimmingCharacters(in: .whitespacesAndNewlines),
+              UsenetStreamSpec.isUsenetURL(address) else { return nil }
+        return specs.spec(for: address)
     }
+
+    nonisolated static let specs = UsenetSpecCache()
 
     func state(for stream: NuvioStream) -> State? {
         guard let spec = Self.spec(for: stream) else { return nil }
@@ -607,5 +616,34 @@ final class UsenetAvailabilityChecker: ObservableObject {
 
     private nonisolated static func milliseconds(_ duration: Duration) -> Int {
         Int(duration.components.seconds * 1000 + duration.components.attoseconds / 1_000_000_000_000_000)
+    }
+}
+
+/// Parsed Usenet addresses (nil: not one), up to `limit`; then it starts over
+/// (`UsenetAvailabilityChecker.spec(for:)`).
+final class UsenetSpecCache: @unchecked Sendable {
+    static let limit = 1_000
+    private let lock = NSLock()
+    private var parsed: [String: UsenetStreamSpec?] = [:]
+
+    func spec(for address: String) -> UsenetStreamSpec? {
+        lock.lock()
+        if let known = parsed[address] {
+            lock.unlock()
+            return known
+        }
+        lock.unlock()
+        let spec = URL(string: address).flatMap(UsenetStreamSpec.init(url:))
+        lock.lock()
+        if parsed.count >= Self.limit { parsed.removeAll(keepingCapacity: true) }
+        parsed[address] = .some(spec)
+        lock.unlock()
+        return spec
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return parsed.count
     }
 }
