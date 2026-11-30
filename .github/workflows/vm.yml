@@ -1,0 +1,124 @@
+name: OpenJDK Zero for tvOS
+
+# Builds the OpenJDK Mobile Zero VM (no JIT) for tvOS devices and the tvOS simulator, and
+# joins them into OpenJDKRuntime.xcframework (artifact OpenJDKRuntime-tvos). See vm/.
+on:
+  push:
+    branches: [cs3bridge]
+    paths: ["vm/**", ".github/workflows/vm.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MIN_TVOS: "18.0"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [tvos, tvsim]
+    runs-on: xcode-27
+    timeout-minutes: 300
+    env:
+      WORK: ${{ github.workspace }}/.build/openjdk-tvos
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Boot JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk appletvos --show-sdk-path
+          xcrun --sdk appletvsimulator --show-sdk-path
+          echo "cores: $(sysctl -n hw.ncpu)"
+          for tool in autoconf make ccache; do brew list "$tool" >/dev/null 2>&1 || brew install "$tool"; done
+          df -h / | tail -1
+
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-openjdk-${{ matrix.platform }}-${{ github.run_id }}
+          restore-keys: ccache-openjdk-${{ matrix.platform }}-
+
+      - name: libffi
+        run: bash vm/build_libffi.sh ${{ matrix.platform }}
+
+      - name: OpenJDK
+        run: |
+          set -o pipefail
+          BOOT_JDK="$JAVA_HOME" bash vm/build_openjdk.sh ${{ matrix.platform }} 2>&1 | tee build.log
+
+      - name: Report errors
+        if: failure()
+        run: |
+          grep -E "(error|fatal error): " build.log | sed -E 's#^.*/mobile/##' | sort | uniq -c | sort -rn | head -80 \
+            | while IFS= read -r line; do echo "::error::$line"; done
+          grep -cE "error: " build.log || true
+          ccache -s 2>/dev/null | head -5 || true
+
+      - name: Save compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-openjdk-${{ matrix.platform }}-${{ github.run_id }}
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ matrix.platform }}
+          path: |
+            build.log
+            ${{ env.WORK }}/mobile/build/*/make-support/failure-logs/
+            ${{ env.WORK }}/mobile/build/*/config.log
+
+      - name: Framework
+        run: BOOT_JDK="$JAVA_HOME" bash vm/package_openjdk.sh ${{ matrix.platform }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenJDKRuntime-${{ matrix.platform }}
+          path: ${{ env.WORK }}/stage/${{ matrix.platform }}
+
+  xcframework:
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: OpenJDKRuntime-tv*
+      - name: OpenJDKRuntime.xcframework
+        run: |
+          set -euo pipefail
+          xcodebuild -create-xcframework \
+            -framework OpenJDKRuntime-tvos/OpenJDKRuntime.framework \
+            -framework OpenJDKRuntime-tvsim/OpenJDKRuntime.framework \
+            -output out/OpenJDKRuntime.xcframework
+          for slice in out/OpenJDKRuntime.xcframework/*/OpenJDKRuntime.framework; do
+            echo "$slice: $(du -sh "$slice" | cut -f1)"
+            xcrun vtool -show-build "$slice/OpenJDKRuntime" | grep -E "platform|minos" | head -2
+            # The JNI entry points the host needs.
+            nm -gU "$slice/OpenJDKRuntime" | awk '$3 == "_JNI_CreateJavaVM" { found = 1 } END { exit !found }' \
+              || { echo "::error::JNI_CreateJavaVM missing in $slice"; exit 1; }
+          done
+          (cd out && ditto -c -k --sequesterRsrc --keepParent OpenJDKRuntime.xcframework OpenJDKRuntime-tvos.xcframework.zip)
+          echo "::notice::OpenJDKRuntime-tvos.xcframework.zip $(du -h out/OpenJDKRuntime-tvos.xcframework.zip | cut -f1)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenJDKRuntime-tvos
+          path: out/OpenJDKRuntime-tvos.xcframework.zip
