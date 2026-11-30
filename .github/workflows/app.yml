@@ -109,7 +109,19 @@ jobs:
           done
           sleep 2
           kill "$pid" 2>/dev/null || true
-          grep "CS3TEST" ../sim.log || tail -40 ../sim.log
+          echo "--- the app's output"
+          tail -200 ../sim.log
+          # A crash report takes a few seconds to be written.
+          sleep 15
+          for report in ~/Library/Logs/DiagnosticReports/CS3BridgeTest*; do
+            [ -f "$report" ] || continue
+            echo "--- $report"
+            head -c 12000 "$report"
+            echo
+          done
+          echo "--- the app's system log"
+          xcrun simctl spawn "$udid" log show --last 5m --style compact \
+            --predicate 'process == "CS3BridgeTest"' 2>/dev/null | tail -120 || true
           done_line=$(grep -m1 "CS3TEST DONE" ../sim.log || echo "CS3TEST DONE missing: the app ended or hung first")
           echo "::notice::${done_line#CS3TEST }"
           grep -q "CS3TEST DONE ok" ../sim.log
