@@ -14,8 +14,8 @@
 # What differs for tvOS:
 #   - the SDK (appletvos / appletvsimulator) and the target triple;
 #   - libffi, built for tvOS by build_libffi.sh;
-#   - __TVOS__, for patches/cs3-tvos-no-processes.patch: tvOS forbids fork, exec and
-#     posix_spawn outright (iOS only fails them at run time).
+#   - __TVOS__, for patches/cs3-tvos.patch: tvOS forbids fork, exec, posix_spawn and
+#     task_set_exception_ports outright (iOS only fails the first ones at run time).
 # The JDK itself still builds as "ios": tvOS is the same operating system to it.
 #
 # Make keeps going past errors (-k), so one run reports every file tvOS rejects.
@@ -69,8 +69,8 @@ if [ ! -d mobile/.git ]; then
   # SkyStream's: commit the code cache read-write. Apple Silicon rejects writable+executable
   # pages outside MAP_JIT, and Zero never executes generated code.
   git -C mobile apply "$HERE/patches/cs3-ios-zero-rw-code-cache.patch"
-  # Ours: no child processes on tvOS.
-  git -C mobile apply "$HERE/patches/cs3-tvos-no-processes.patch"
+  # Ours: what tvOS forbids (child processes, the task's exception ports).
+  git -C mobile apply "$HERE/patches/cs3-tvos.patch"
   curl -sfL -o mobile/src/hotspot/os/bsd/symbol_keeper.cpp \
     "https://raw.githubusercontent.com/openjdk-mobile/ios-tools/$IOS_TOOLS_COMMIT/openjdk-ext/src/hotspot/symbol_keeper.cpp"
 fi

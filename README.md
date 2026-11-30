@@ -26,9 +26,10 @@ image (release `embedded-openjdk-ios13-v16`), and ios-tools' symbol keeper.
 
 What tvOS needs beyond iOS:
 - the tvOS SDKs and target triples, and libffi built for them;
-- `patches/cs3-tvos-no-processes.patch`: tvOS forbids `fork`, the `exec` family and
-  `posix_spawn` outright (iOS only fails them at run time), so `Process.start` fails with
-  `ENOSYS` there.
+- `patches/cs3-tvos.patch`: what tvOS forbids outright and iOS doesn't:
+  - `fork`, the `exec` family and `posix_spawn`: `Process.start` (and the launcher's and
+    the debugger agent's own) fail with `ENOSYS` instead;
+  - `task_set_exception_ports`: HotSpot leaves the task's exception ports as they are.
 
 ## Credits and licence
 

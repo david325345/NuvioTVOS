@@ -1,0 +1,105 @@
+diff --git a/src/hotspot/os/posix/os_posix.cpp b/src/hotspot/os/posix/os_posix.cpp
+index f341f71a..482ebdd3 100644
+--- a/src/hotspot/os/posix/os_posix.cpp
++++ b/src/hotspot/os/posix/os_posix.cpp
+@@ -2138,7 +2138,12 @@ int os::fork_and_exec(const char* cmd) {
+   // Note: cast is needed because posix_spawn() requires - for compatibility with ancient
+   // C-code - a non-const argv/envp pointer array. But it is fine to hand in literal
+   // strings and just cast the constness away. See also ProcessImpl_md.c.
++#ifdef __TVOS__
++  // tvOS has no child processes: posix_spawn is unavailable there.
++  int rc = ENOSYS;
++#else
+   int rc = ::posix_spawn(&pid, "/bin/sh", nullptr, nullptr, (char**) argv, env);
++#endif
+   if (rc == 0) {
+     int status;
+     // Wait for the child process to exit.  This returns immediately if
+diff --git a/src/hotspot/os/posix/signals_posix.cpp b/src/hotspot/os/posix/signals_posix.cpp
+index 203e13a4..8c6baa68 100644
+--- a/src/hotspot/os/posix/signals_posix.cpp
++++ b/src/hotspot/os/posix/signals_posix.cpp
+@@ -1378,7 +1378,9 @@ static void install_signal_handlers() {
+     assert(ret == 0, "check");
+   }
+ 
+-#if defined(__APPLE__)
++#if defined(__APPLE__) && !defined(__TVOS__)
++  // (Not on tvOS, where task_set_exception_ports is unavailable: there the faults reach
++  // the BSD signal handlers unless a debugger is attached.)
+   // lldb (gdb) installs both standard BSD signal handlers, and mach exception
+   // handlers. By replacing the existing task exception handler, we disable lldb's mach
+   // exception handling, while leaving the standard BSD signal handlers functional.
+diff --git a/src/java.base/unix/native/libjava/childproc.h b/src/java.base/unix/native/libjava/childproc.h
+index 974fac3b..d728c78a 100644
+--- a/src/java.base/unix/native/libjava/childproc.h
++++ b/src/java.base/unix/native/libjava/childproc.h
+@@ -46,6 +46,22 @@
+ extern char **environ;
+ #endif
+ 
++#ifdef __TVOS__
++/*
++ * tvOS has no child processes: fork, the exec family and posix_spawn are
++ * unavailable there, and naming one is a compile error. Their headers come
++ * first, so these only replace the calls: Process.start then fails with
++ * ENOSYS, as libuv's uv_spawn does on tvOS.
++ */
++#include <errno.h>
++#include <spawn.h>
++#include <unistd.h>
++#define fork() (errno = ENOSYS, (pid_t) -1)
++#define execve(file, argv, envp) (errno = ENOSYS, -1)
++#define execvp(file, argv) (errno = ENOSYS, -1)
++#define posix_spawn(pid, path, actions, attrs, argv, envp) ENOSYS
++#endif
++
+ #ifdef __linux__
+ #include <sched.h>
+ #endif
+diff --git a/src/java.base/unix/native/libjli/java_md.c b/src/java.base/unix/native/libjli/java_md.c
+index a75795af..3b26e72c 100644
+--- a/src/java.base/unix/native/libjli/java_md.c
++++ b/src/java.base/unix/native/libjli/java_md.c
+@@ -433,7 +433,9 @@ CreateExecutionEnvironment(int *pargc, char ***pargv,
+         JLI_TraceLauncher("TRACER_MARKER:About to EXEC\n");
+         (void) fflush(stdout);
+         (void) fflush(stderr);
+-#ifdef SETENV_REQUIRED
++#if defined(__TVOS__)
++        /* tvOS has no exec family: the error below is reported instead. */
++#elif defined(SETENV_REQUIRED)
+         if (mustsetenv) {
+             execve(newexec, argv, newenvp);
+         } else {
+diff --git a/src/jdk.jdwp.agent/unix/native/libjdwp/exec_md.c b/src/jdk.jdwp.agent/unix/native/libjdwp/exec_md.c
+index 3a66e451..94d8f084 100644
+--- a/src/jdk.jdwp.agent/unix/native/libjdwp/exec_md.c
++++ b/src/jdk.jdwp.agent/unix/native/libjdwp/exec_md.c
+@@ -144,7 +144,9 @@ forkedChildProcess(const char *file, char *const argv[])
+         }
+     }
+ 
++#ifndef __TVOS__ /* tvOS has no exec family */
+     (void)execvp(file, argv); /* not expected to return */
++#endif
+ 
+     exit(errno); /* errno will have been set by the failed execvp */
+ }
+@@ -197,10 +199,16 @@ dbgsysExec(char *cmdLine)
+     }
+     argv[i] = NULL;  /* NULL terminate */
+ 
++#ifdef __TVOS__
++    /* tvOS has no child processes. */
++    pid = pid_err;
++    errno = ENOSYS;
++#else
+     if ((pid = fork()) == 0) {
+         // manage the child process
+         forkedChildProcess(argv[0], argv);
+     }
++#endif
+     // call to forkedChildProcess(...) will never return for a forked process
+     JDI_ASSERT(pid != 0);
+     jvmtiDeallocate(args);
