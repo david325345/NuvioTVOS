@@ -29,7 +29,11 @@ What tvOS needs beyond iOS:
 - `patches/cs3-tvos.patch`: what tvOS forbids outright and iOS doesn't:
   - `fork`, the `exec` family and `posix_spawn`: `Process.start` (and the launcher's and
     the debugger agent's own) fail with `ENOSYS` instead;
-  - `task_set_exception_ports`: HotSpot leaves the task's exception ports as they are.
+  - `task_set_exception_ports`: HotSpot leaves the task's exception ports as they are;
+  - Mangatan's patches look the JDK's native functions up in the framework (`RTLD_DEFAULT`)
+    only where `__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__` is defined, which tvOS
+    doesn't define: tvOS takes that path too. Without it the VM found no native function
+    of the class libraries and died during start-up.
 
 ## Credits and licence
 

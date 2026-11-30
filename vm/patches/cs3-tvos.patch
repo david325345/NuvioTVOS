@@ -1,7 +1,16 @@
 diff --git a/src/hotspot/os/posix/os_posix.cpp b/src/hotspot/os/posix/os_posix.cpp
-index f341f71a..482ebdd3 100644
+index f341f71a..b5faac89 100644
 --- a/src/hotspot/os/posix/os_posix.cpp
 +++ b/src/hotspot/os/posix/os_posix.cpp
+@@ -822,7 +822,7 @@ size_t os::reserve_memory_limit() {
+ 
+ void* os::get_default_process_handle() {
+ #if defined(__APPLE__) && defined(ZERO) && \
+-    defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++    (defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__) || defined(__TVOS__))
+   // The iOS Zero VM is linked into a framework which the app loads with
+   // RTLD_GLOBAL. A main-executable RTLD_FIRST handle cannot see the JNI and
+   // ZIP symbols in that framework, causing native lookup to recursively enter
 @@ -2138,7 +2138,12 @@ int os::fork_and_exec(const char* cmd) {
    // Note: cast is needed because posix_spawn() requires - for compatibility with ancient
    // C-code - a non-const argv/envp pointer array. But it is fine to hand in literal
@@ -30,6 +39,19 @@ index 203e13a4..8c6baa68 100644
    // lldb (gdb) installs both standard BSD signal handlers, and mach exception
    // handlers. By replacing the existing task exception handler, we disable lldb's mach
    // exception handling, while leaving the standard BSD signal handlers functional.
+diff --git a/src/hotspot/share/prims/nativeLookup.cpp b/src/hotspot/share/prims/nativeLookup.cpp
+index ea1b26b0..60073feb 100644
+--- a/src/hotspot/share/prims/nativeLookup.cpp
++++ b/src/hotspot/share/prims/nativeLookup.cpp
+@@ -267,7 +267,7 @@ address NativeLookup::lookup_style(const methodHandle& method, char* pure_name,
+     if (entry == nullptr) {
+       entry = (address) os::dll_lookup(os::native_java_library(), jni_name);
+ #if defined(__APPLE__) && defined(ZERO) && \
+-    defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++    (defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__) || defined(__TVOS__))
+       if (!is_init_completed()) {
+         tty->print_cr(
+             "Mangatan NativeLookup: jni=%s scope=RTLD_DEFAULT found=%s",
 diff --git a/src/java.base/unix/native/libjava/childproc.h b/src/java.base/unix/native/libjava/childproc.h
 index 974fac3b..d728c78a 100644
 --- a/src/java.base/unix/native/libjava/childproc.h
@@ -57,6 +79,19 @@ index 974fac3b..d728c78a 100644
  #ifdef __linux__
  #include <sched.h>
  #endif
+diff --git a/src/java.base/unix/native/libjava/jni_util_md.c b/src/java.base/unix/native/libjava/jni_util_md.c
+index 5092fc60..79e7e7e3 100644
+--- a/src/java.base/unix/native/libjava/jni_util_md.c
++++ b/src/java.base/unix/native/libjava/jni_util_md.c
+@@ -44,7 +44,7 @@ void* getProcessHandle() {
+         return procHandle;
+     }
+ #if defined(__APPLE__) && \
+-    defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++    (defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__) || defined(__TVOS__))
+     // The iOS Zero VM lives in a framework loaded after process launch.
+     // RTLD_FIRST only searches the main executable, so built-in libjava,
+     // jimage, net, nio, and zip symbols cannot be found.
 diff --git a/src/java.base/unix/native/libjli/java_md.c b/src/java.base/unix/native/libjli/java_md.c
 index a75795af..3b26e72c 100644
 --- a/src/java.base/unix/native/libjli/java_md.c
