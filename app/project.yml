@@ -34,4 +34,6 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: Sources/BridgingHeader.h
         CLANG_ENABLE_OBJC_ARC: YES
         TARGETED_DEVICE_FAMILY: "3"
+        # The VM's simulator slice is arm64 only (Apple Silicon).
+        "EXCLUDED_ARCHS[sdk=appletvsimulator*]": x86_64
     scheme: {}
