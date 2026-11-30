@@ -1,7 +1,7 @@
 name: OpenJDK Zero for tvOS
 
 # Builds the OpenJDK Mobile Zero VM (no JIT) for tvOS devices and the tvOS simulator, and
-# joins them into OpenJDKRuntime.xcframework (artifact OpenJDKRuntime-tvos). See vm/.
+# joins them into OpenJDKRuntime.xcframework (artifact OpenJDKRuntime-xcframework). See vm/.
 on:
   push:
     branches: [cs3bridge]
@@ -91,7 +91,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OpenJDKRuntime-${{ matrix.platform }}
+          name: OpenJDKRuntime-framework-${{ matrix.platform }}
           path: ${{ env.WORK }}/stage/${{ matrix.platform }}
 
   xcframework:
@@ -101,13 +101,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: OpenJDKRuntime-tv*
+          pattern: OpenJDKRuntime-framework-*
       - name: OpenJDKRuntime.xcframework
         run: |
           set -euo pipefail
           xcodebuild -create-xcframework \
-            -framework OpenJDKRuntime-tvos/OpenJDKRuntime.framework \
-            -framework OpenJDKRuntime-tvsim/OpenJDKRuntime.framework \
+            -framework OpenJDKRuntime-framework-tvos/OpenJDKRuntime.framework \
+            -framework OpenJDKRuntime-framework-tvsim/OpenJDKRuntime.framework \
             -output out/OpenJDKRuntime.xcframework
           for slice in out/OpenJDKRuntime.xcframework/*/OpenJDKRuntime.framework; do
             echo "$slice: $(du -sh "$slice" | cut -f1)"
@@ -120,5 +120,5 @@ jobs:
           echo "::notice::OpenJDKRuntime-tvos.xcframework.zip $(du -h out/OpenJDKRuntime-tvos.xcframework.zip | cut -f1)"
       - uses: actions/upload-artifact@v4
         with:
-          name: OpenJDKRuntime-tvos
+          name: OpenJDKRuntime-xcframework
           path: out/OpenJDKRuntime-tvos.xcframework.zip
