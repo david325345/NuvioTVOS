@@ -1,0 +1,37 @@
+# XcodeGen: `xcodegen generate` writes CS3BridgeTest.xcodeproj (not tracked).
+# Needs ../.build/OpenJDKRuntime.xcframework (the VM workflow's artifact) and Engine/
+# (SkyStream's engine jars), which the app workflow puts there.
+name: CS3BridgeTest
+options:
+  bundleIdPrefix: dev.david325345
+  deploymentTarget:
+    tvOS: "18.0"
+targets:
+  CS3BridgeTest:
+    type: application
+    platform: tvOS
+    sources:
+      - path: Sources
+      - path: Engine
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - framework: ../.build/OpenJDKRuntime.xcframework
+        embed: true
+        codeSign: true
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: CS3 Bridge Test
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "1"
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.david325345.cs3bridgetest
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/BridgingHeader.h
+        CLANG_ENABLE_OBJC_ARC: YES
+        TARGETED_DEVICE_FAMILY: "3"
+    scheme: {}

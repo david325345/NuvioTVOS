@@ -1,0 +1,115 @@
+name: CS3Bridge test app
+
+# Builds the tvOS test app (app/) with the VM of the last successful "OpenJDK Zero for
+# tvOS" run and SkyStream's engine jars: an unsigned IPA for an Apple TV, and a run in the
+# tvOS simulator that loads a real .cs3 and prints each step (sim.log).
+on:
+  push:
+    branches: [cs3bridge]
+    paths: ["app/**", ".github/workflows/app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # The engine jars (packages/cs3_engine/assets/engine) at this SkyStream commit.
+  SKYSTREAM_COMMIT: f5523ae07d729b579be30976df8783a0b98c4559
+
+jobs:
+  app:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The VM
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow vm.yml --branch cs3bridge --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          [ -n "$run" ] || { echo "::error::no successful VM build yet"; exit 1; }
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n OpenJDKRuntime-tvos -D .build
+          (cd .build && ditto -x -k OpenJDKRuntime-tvos.xcframework.zip .)
+          ls .build/OpenJDKRuntime.xcframework
+          echo "::notice::VM from run $run"
+
+      - name: The engine (SkyStream's jars)
+        run: |
+          set -euo pipefail
+          git init -q "$RUNNER_TEMP/skystream"
+          cd "$RUNNER_TEMP/skystream"
+          git remote add origin https://github.com/akashdh11/skystream
+          git fetch -q --depth 1 --filter=blob:none origin "$SKYSTREAM_COMMIT"
+          git sparse-checkout set --no-cone /packages/cs3_engine/assets/engine/
+          git -c advice.detachedHead=false checkout -q FETCH_HEAD
+          mkdir -p "$GITHUB_WORKSPACE/app/Engine"
+          cp packages/cs3_engine/assets/engine/*.jar "$GITHUB_WORKSPACE/app/Engine/"
+          echo "jars: $(ls "$GITHUB_WORKSPACE/app/Engine" | wc -l), $(du -sh "$GITHUB_WORKSPACE/app/Engine" | cut -f1)"
+
+      - name: Project
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          cd app && xcodegen generate
+
+      - name: Unsigned IPA
+        run: |
+          set -euo pipefail
+          cd app
+          xcodebuild archive -project CS3BridgeTest.xcodeproj -scheme CS3BridgeTest -configuration Release \
+            -destination 'generic/platform=tvOS' -archivePath "$RUNNER_TEMP/CS3BridgeTest.xcarchive" \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO -quiet
+          mkdir -p ../out/Payload
+          cp -R "$RUNNER_TEMP/CS3BridgeTest.xcarchive/Products/Applications/CS3BridgeTest.app" ../out/Payload/
+          (cd ../out && zip -qry CS3BridgeTest-unsigned.ipa Payload)
+          echo "::notice::CS3BridgeTest-unsigned.ipa $(du -h ../out/CS3BridgeTest-unsigned.ipa | cut -f1)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CS3BridgeTest-unsigned-ipa
+          path: out/CS3BridgeTest-unsigned.ipa
+          retention-days: 14
+
+      - name: Run in the tvOS simulator
+        run: |
+          set -euo pipefail
+          cd app
+          xcodebuild build -project CS3BridgeTest.xcodeproj -scheme CS3BridgeTest -configuration Debug \
+            -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO -quiet
+          app="$RUNNER_TEMP/dd/Build/Products/Debug-appletvsimulator/CS3BridgeTest.app"
+          udid=$(xcrun simctl list devices available --json | ruby -rjson -e '
+            devices = JSON.parse(STDIN.read).fetch("devices").select { |runtime, _| runtime.include?(".tvOS-") }.values.flatten
+            device = devices.find { |d| d["state"] == "Booted" } || devices.first
+            abort "no tvOS simulator" unless device
+            puts device.fetch("udid")')
+          xcrun simctl boot "$udid" 2>/dev/null || true
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" "$app"
+          SIMCTL_CHILD_CS3_EXIT_WHEN_DONE=1 xcrun simctl launch --console-pty --terminate-running-process \
+            "$udid" dev.david325345.cs3bridgetest > ../sim.log 2>&1 &
+          pid=$!
+          for _ in $(seq 1 600); do
+            grep -q "CS3TEST DONE" ../sim.log && break
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          sleep 2
+          kill "$pid" 2>/dev/null || true
+          grep "CS3TEST" ../sim.log || tail -40 ../sim.log
+          done_line=$(grep -m1 "CS3TEST DONE" ../sim.log || echo "CS3TEST DONE missing: the app ended or hung first")
+          echo "::notice::${done_line#CS3TEST }"
+          grep -q "CS3TEST DONE ok" ../sim.log
+
+      - name: Simulator log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-log
+          path: |
+            sim.log
+            ~/Library/Logs/DiagnosticReports/CS3BridgeTest*
+          if-no-files-found: ignore
