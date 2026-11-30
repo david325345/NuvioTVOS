@@ -375,9 +375,11 @@ enum SettingsKey {
     static let preferDualLayerDolbyVision = "nuvio.tv.settings.playback.preferDualLayerDolbyVision"
     static let dualLayerRoute = "nuvio.tv.settings.playback.dualLayerRoute"
     static let foldsDolbyVisionFEL = "nuvio.tv.settings.playback.foldsDolbyVisionFEL"
+    static let dolbyVisionOnHDR10Mode = "nuvio.tv.settings.playback.dolbyVisionOnHDR10Mode"
     static let preferHDR10Plus = "nuvio.tv.settings.playback.preferHDR10Plus"
     static let lowResUpscaling = "nuvio.tv.settings.playback.lowResUpscaling"
     static let upscaleScaler = "nuvio.tv.settings.playback.upscaleScaler"
+    static let hdr10ToneMapTargetPeakNits = "nuvio.tv.settings.playback.hdr10ToneMapTargetPeakNits"
     static let losslessAudioBridge = "nuvio.tv.settings.playback.losslessAudioBridge"
     static let preserveSubwooferBassInStereo = "nuvio.tv.settings.playback.preserveSubwooferBassInStereo"
     static let loudnessNormalizer = "nuvio.tv.settings.playback.loudnessNormalizer"
@@ -577,7 +579,7 @@ enum SettingsKey {
         smbServers, smbLibraryIndex, smbLocalRowEnabled,
         jellyfinServers, jellyfinLibraryIndex, jellyfinLocalRowEnabled,
         plexServers, plexAccountName, plexLocalRowEnabled,
-        playerEngine, trueHDSpatialAudio, trueHDSpatialAudioLayout, preferDualLayerDolbyVision, dualLayerRoute, foldsDolbyVisionFEL, preferHDR10Plus, lowResUpscaling, upscaleScaler, losslessAudioBridge, preserveSubwooferBassInStereo, loudnessNormalizer, loudnessTargetPreset, binauralAudio, trickplayServer, externalPlayer, smartStreamSelection, reuseLastLink, reuseLastLinkCacheHours, rememberLastSourceFocus, smartStreamUseTopResult, smartStreamQuality, smartSubtitleMatching,
+        playerEngine, trueHDSpatialAudio, trueHDSpatialAudioLayout, preferDualLayerDolbyVision, dualLayerRoute, foldsDolbyVisionFEL, dolbyVisionOnHDR10Mode, preferHDR10Plus, lowResUpscaling, upscaleScaler, hdr10ToneMapTargetPeakNits, losslessAudioBridge, preserveSubwooferBassInStereo, loudnessNormalizer, loudnessTargetPreset, binauralAudio, trickplayServer, externalPlayer, smartStreamSelection, reuseLastLink, reuseLastLinkCacheHours, rememberLastSourceFocus, smartStreamUseTopResult, smartStreamQuality, smartSubtitleMatching,
         backgroundStreamPreFetch,
         cachedOnlyStreams, preferHardwareDecodedStreams, preserveAddonStreamOrder, streamSortOption, streamBadgeRules, showFileSizeBadges, showAddonLogo, streamNuvioBadges, streamBadgePlacement,
         streamListTextScale, streamListCardSize, streamListWidth, streamListNameLines, streamListDescriptionLines, streamListEpisodeHeader, streamListExpandFocused, streamListHideFileSize,
@@ -1180,17 +1182,22 @@ final class SubtitleStylePresetStore: @unchecked Sendable {
 enum SubtitleLanguagePreferences {
     static let disabledValues = ["System", "None"]
     static let supportedLanguages = [
-        "English", "Arabic", "Bulgarian", "Chinese", "Croatian", "Czech",
-        "Danish", "Dutch", "Finnish", "French", "German", "Greek", "Hebrew",
-        "Hindi", "Hungarian", "Indonesian", "Italian", "Japanese", "Korean",
-        "Norwegian", "Polish", "Portuguese", "Romanian", "Russian", "Spanish",
-        "Swedish", "Thai", "Turkish", "Ukrainian", "Vietnamese"
+        "English", "Albanian", "Arabic", "Bengali", "Bosnian", "Bulgarian",
+        "Chinese", "Croatian", "Czech", "Danish", "Dutch", "Finnish", "French",
+        "German", "Greek", "Hebrew", "Hindi", "Hungarian", "Indonesian",
+        "Italian", "Japanese", "Korean", "Lithuanian", "Norwegian", "Polish",
+        "Portuguese", "Romanian", "Russian", "Serbian", "Slovak", "Slovenian",
+        "Spanish", "Swedish", "Tamil", "Thai", "Turkish", "Ukrainian",
+        "Vietnamese"
     ]
     static let settingsOptions = ["System"] + supportedLanguages
     static let audioSettingsOptions = ["System", "Original"] + supportedLanguages
 
     private static let languageCodes: [String: [String]] = [
+        "Albanian": ["alb", "sqi", "sq"],
         "Arabic": ["ara", "ar"],
+        "Bengali": ["ben", "bn"],
+        "Bosnian": ["bos", "bs"],
         "Bulgarian": ["bul", "bg"],
         "Chinese": ["chi", "zho", "zh", "cn"],
         "Croatian": ["hrv", "hr"],
@@ -1209,13 +1216,18 @@ enum SubtitleLanguagePreferences {
         "Italian": ["ita", "it"],
         "Japanese": ["jpn", "ja"],
         "Korean": ["kor", "ko"],
+        "Lithuanian": ["lit", "lt"],
         "Norwegian": ["nor", "nb", "no"],
         "Polish": ["pol", "pl"],
         "Portuguese": ["por", "pt", "pob", "pb"],
         "Romanian": ["rum", "ron", "ro"],
         "Russian": ["rus", "ru"],
+        "Serbian": ["srp", "sr"],
+        "Slovak": ["slo", "slk", "sk"],
+        "Slovenian": ["slv", "sl"],
         "Spanish": ["spa", "es"],
         "Swedish": ["swe", "sv"],
+        "Tamil": ["tam", "ta"],
         "Thai": ["tha", "th"],
         "Turkish": ["tur", "tr"],
         "Ukrainian": ["ukr", "uk"],
@@ -1223,6 +1235,7 @@ enum SubtitleLanguagePreferences {
     ]
 
     private static let languageAliases: [String: [String]] = [
+        "Bengali": ["bangla"],
         "Chinese": ["chinese", "mandarin", "cantonese"],
         "Dutch": ["dutch", "nederlands"],
         "Greek": ["greek", "ellinika"],
@@ -1353,6 +1366,23 @@ enum SubtitleLanguagePreferences {
         let codes = languages.flatMap { exactCodes(for: $0) }
             .filter { seen.insert($0).inserted }
         return codes.isEmpty ? nil : codes.joined(separator: ",")
+    }
+
+    /// Expands display language names into ISO 639 codes alongside the original tag
+    /// so engines with smaller English-name synonym tables still match at first frame.
+    static func aetherLanguageTags(for languages: [String]) -> [String] {
+        var seen: Set<String> = []
+        var tags: [String] = []
+        for language in languages {
+            let trimmed = language.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !isDisabled(trimmed) else { continue }
+            for candidate in [trimmed] + exactCodes(for: trimmed) {
+                if seen.insert(candidate.lowercased()).inserted {
+                    tags.append(candidate)
+                }
+            }
+        }
+        return tags
     }
 
     static func preferredAudioLanguage(
@@ -3186,6 +3216,7 @@ private struct AppearanceSettingsView: View {
     @AppStorage(SettingsKey.amoled) private var amoled = false
     @AppStorage(SettingsKey.amoledSurfaces) private var amoledSurfaces = false
     @AppStorage(SettingsKey.cardCornerRadius) private var cardCornerRadius = AppCardStyle.defaultCornerRadiusRaw
+    @AppStorage(SettingsKey.cardSize) private var cardSize = AppCardStyle.defaultCardSizeRaw
     @AppStorage(SettingsKey.liquidGlassCards) private var liquidGlassCards = true
     @AppStorage(SettingsKey.showCalendarTab) private var showCalendarTab = true
     @AppStorage(SettingsKey.useTopNavigation) private var useTopNavigation = false
@@ -3203,6 +3234,7 @@ private struct AppearanceSettingsView: View {
     @ObservedObject private var localeManager = AppLocaleManager.shared
 
     private let cardRadiusOptions = CardCornerRadiusOption.allCases.map(\.rawValue)
+    private let cardSizeOptions = CardSizeOption.allCases.map(\.rawValue)
 
     private var customPosterStatusSummary: String {
         let trimmedPattern = customPosterURLPattern.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3239,9 +3271,27 @@ private struct AppearanceSettingsView: View {
                 CardStyleLivePreview(
                     customPosterURLPattern: customPosterURLPattern,
                     cornerRadiusOption: CardCornerRadiusOption.from(rawValue: cardCornerRadius),
-                    isLiquidGlass: liquidGlassCards
+                    isLiquidGlass: liquidGlassCards,
+                    sizeScale: AppCardStyle.cardSizeScale(for: cardSize)
                 )
                 .id(customPosterURLPattern)
+
+                SettingsOptionRow(
+                    title: L10n.string("settings_poster_card_size", fallback: "Card Size"),
+                    subtitle: L10n.string(
+                        "tvos_card_size_subtitle",
+                        fallback: "Scale posters and cards across Home, Search, Library, and Discover"
+                    ),
+                    selection: $cardSize,
+                    options: cardSizeOptions,
+                    accentColor: accentColor
+                )
+                .settingsEntryAnchor()
+                .onAppear {
+                    if CardSizeOption(rawValue: cardSize) == nil {
+                        cardSize = CardSizeOption.from(rawValue: cardSize).rawValue
+                    }
+                }
 
                 SettingsOptionRow(
                     title: L10n.string("settings_poster_card_radius", fallback: "Corner Radius"),
@@ -3253,7 +3303,6 @@ private struct AppearanceSettingsView: View {
                     options: cardRadiusOptions,
                     accentColor: accentColor
                 )
-                .settingsEntryAnchor()
                 .onAppear {
                     if CardCornerRadiusOption(rawValue: cardCornerRadius) == nil {
                         cardCornerRadius = CardCornerRadiusOption.from(rawValue: cardCornerRadius).rawValue
@@ -3492,6 +3541,9 @@ private struct AppearanceSettingsView: View {
         .onChange(of: cardCornerRadius) { _, _ in
             ProfileSettings.notifySettingsChanged()
         }
+        .onChange(of: cardSize) { _, _ in
+            ProfileSettings.notifySettingsChanged()
+        }
         .onChange(of: theme) { _, _ in
             ProfileSettings.notifySettingsChanged()
         }
@@ -3544,6 +3596,7 @@ private struct CustomPosterSettingsSection: View {
 
     @AppStorage(SettingsKey.customPosterURLPattern) private var customPosterURLPattern = ""
     @AppStorage(SettingsKey.customPosterEnabledScreens) private var customPosterEnabledScreens = "all"
+    @AppStorage(SettingsKey.cardSize) private var cardSize = AppCardStyle.defaultCardSizeRaw
     @State private var customPosterURLDraft = ""
 
     private var hasConfiguredURL: Bool {
@@ -3559,7 +3612,8 @@ private struct CustomPosterSettingsSection: View {
                 CardStyleLivePreview(
                     customPosterURLPattern: customPosterURLPattern,
                     cornerRadiusOption: cornerRadiusOption,
-                    isLiquidGlass: isLiquidGlass
+                    isLiquidGlass: isLiquidGlass,
+                    sizeScale: AppCardStyle.cardSizeScale(for: cardSize)
                 )
                 .id(customPosterURLPattern)
 
@@ -3636,6 +3690,11 @@ private struct CardStyleLivePreview: View {
     let customPosterURLPattern: String
     let cornerRadiusOption: CardCornerRadiusOption
     let isLiquidGlass: Bool
+    var sizeScale: CGFloat = 1.0
+
+    private var portraitW: CGFloat { AppCardStyle.scaled(140, by: sizeScale) }
+    private var portraitH: CGFloat { AppCardStyle.scaled(210, by: sizeScale) }
+    private var landscapeW: CGFloat { AppCardStyle.scaled(373, by: sizeScale) }
 
     @State private var selectedTitle = PreviewTitle.random()
     @State private var loadedMetadata: NuvioMeta?
@@ -3710,13 +3769,13 @@ private struct CardStyleLivePreview: View {
                     CachedPosterArtwork(
                         urlString: customPortraitArtworkURL ?? previewMetadata.posterUrl,
                         fallbackURLString: customPortraitArtworkURL == nil ? nil : previewMetadata.posterUrl,
-                        width: 140,
-                        height: 210,
-                        maximumWidth: 140
+                        width: portraitW,
+                        height: portraitH,
+                        maximumWidth: portraitW
                     ) {
                         Rectangle().fill(Color.white.opacity(0.07))
                     }
-                    .frame(width: 140, height: 210)
+                    .frame(width: portraitW, height: portraitH)
                     .clipShape(RoundedRectangle(cornerRadius: portraitRadius, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: portraitRadius, style: .continuous)
@@ -3740,7 +3799,7 @@ private struct CardStyleLivePreview: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.white.opacity(0.78))
                         .lineLimit(1)
-                        .frame(width: 140, alignment: .leading)
+                        .frame(width: portraitW, alignment: .leading)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -3752,13 +3811,13 @@ private struct CardStyleLivePreview: View {
                     CachedPosterArtwork(
                         urlString: customLandscapeArtworkURL ?? originalLandscapeArtworkURL,
                         fallbackURLString: customLandscapeArtworkURL == nil ? nil : originalLandscapeArtworkURL,
-                        width: 373,
-                        height: 210,
-                        maximumWidth: 373
+                        width: landscapeW,
+                        height: portraitH,
+                        maximumWidth: landscapeW
                     ) {
                         Rectangle().fill(Color.white.opacity(0.07))
                     }
-                    .frame(width: 373, height: 210)
+                    .frame(width: landscapeW, height: portraitH)
                     .clipShape(RoundedRectangle(cornerRadius: portraitRadius, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: portraitRadius, style: .continuous)
@@ -3778,7 +3837,7 @@ private struct CardStyleLivePreview: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.white.opacity(0.78))
                         .lineLimit(1)
-                        .frame(width: 373, alignment: .leading)
+                        .frame(width: landscapeW, alignment: .leading)
                 }
             }
             .padding(.vertical, 16)
@@ -3795,6 +3854,7 @@ private struct CardStyleLivePreview: View {
         }
         .animation(.spring(response: 0.32, dampingFraction: 0.78), value: cornerRadiusOption)
         .animation(.spring(response: 0.32, dampingFraction: 0.78), value: isLiquidGlass)
+        .animation(.spring(response: 0.32, dampingFraction: 0.78), value: sizeScale)
         .task(id: selectedTitle.id) {
             loadedMetadata = nil
             do {
@@ -14770,15 +14830,21 @@ private struct AudioVideoProcessingSettingsSection: View {
     @AppStorage(SettingsKey.binauralAudio) private var binauralAudio = "headphones"
     @AppStorage(SettingsKey.preferDualLayerDolbyVision) private var preferDualLayerDolbyVision = false
     @AppStorage(SettingsKey.dualLayerRoute) private var dualLayerRoute = "softwareHost"
-    @AppStorage(SettingsKey.foldsDolbyVisionFEL) private var foldsDolbyVisionFEL = false
+    @AppStorage(SettingsKey.foldsDolbyVisionFEL) private var foldsDolbyVisionFEL = true
+    @AppStorage(SettingsKey.dolbyVisionOnHDR10Mode) private var dolbyVisionOnHDR10Mode = "hdr10PlusFirst"
     @AppStorage(SettingsKey.lowResUpscaling) private var lowResUpscaling = true
     @AppStorage(SettingsKey.upscaleScaler) private var upscaleScaler = "smart"
+    @AppStorage(SettingsKey.hdr10ToneMapTargetPeakNits) private var hdr10ToneMapTargetPeakNits = "off"
     @AppStorage(SettingsKey.hybridDiskCacheEnabled) private var hybridDiskCacheEnabled = false
     @AppStorage(SettingsKey.hybridDiskCacheLimitGB) private var hybridDiskCacheLimitGB = 20
 
+    @State private var displayHasDolbyVision = false
+
     private let spatialAudioOptions = ["off"] + SpatialSpeakerLayout.allCases.map(\.rawValue)
     private let dualLayerRoutes = ["softwareHost", "avPlayerOutput"]
+    private let dolbyVisionOnHDR10Modes = ["hdr10PlusFirst", "on", "off"]
     private let upscaleScalers = ["smart", "lineArt", "automatic", "off"]
+    private let hdr10ToneMapTargets = ["off", "300", "400", "600", "800", "1000", "1500"]
     private let loudnessTargetPresets = ["standard", "night", "boost"]
     private let binauralAudioModes = ["off", "headphones", "always"]
     private let diskCacheLimitOptions = ["5 GB", "10 GB", "20 GB", "30 GB", "50 GB"]
@@ -14796,7 +14862,7 @@ private struct AudioVideoProcessingSettingsSection: View {
                     title: L10n.string("tvos_settings_truehd_spatial_audio", fallback: "Atmos & DTS:X Spatial Audio (Beta)"),
                     subtitle: L10n.string(
                         "tvos_settings_truehd_spatial_audio_subtitle",
-                        fallback: "AetherEngine only. Renders TrueHD Atmos and DTS:X heights to your speaker layout (lossless 24-bit LPCM over HDMI/direct routes, APAC over AirPlay). Requires tvOS 26+; applies to the next playback."
+                        fallback: "Renders TrueHD Atmos and DTS:X to your speaker layout. HDMI and other direct outputs use lossless 24-bit LPCM. AirPlay uses lossy APAC. Requires AetherEngine and tvOS 26+. Applies to the next playback."
                     ),
                     selection: Binding(
                         get: {
@@ -14973,11 +15039,51 @@ private struct AudioVideoProcessingSettingsSection: View {
                     ),
                     subtitle: L10n.string(
                         "tvos_settings_folds_dolby_vision_fel_subtitle",
-                        fallback: "AetherEngine only. On performs full scene-by-scene Profile 7 FEL curve reshaping for HDR displays. Off uses fast Profile 8.1 fallback for instantaneous seeks on 4K remuxes."
+                        fallback: "AetherEngine only. On (default) folds Profile 7 FEL enhancement-layer luma curves scene-by-scene into the Profile 8.1 RPU on the native route. Off uses plain Profile 8.1 conversion for faster seeks on 4K remuxes."
                     ),
                     isOn: $foldsDolbyVisionFEL,
                     accentColor: accentColor
                 )
+
+                SettingsOptionRow(
+                    title: L10n.string(
+                        "tvos_settings_dv_on_hdr10_displays",
+                        fallback: "Dolby Vision on HDR10 Displays"
+                    ),
+                    subtitle: displayHasDolbyVision
+                        ? L10n.string(
+                            "tvos_settings_dv_on_hdr10_displays_dv_tv_subtitle",
+                            fallback: "AetherEngine only. Your display supports Dolby Vision natively, so this setting is not needed."
+                        )
+                        : L10n.string(
+                            "tvos_settings_dv_on_hdr10_displays_subtitle",
+                            fallback: "AetherEngine only. On HDR10-only TVs (such as Samsung), applies Dolby Vision dynamic metadata through Apple TV instead of falling back to static HDR10. HDR10+ First (default) preserves native HDR10+ when present. Applies next playback."
+                        ),
+                    selection: Binding(
+                        get: {
+                            dolbyVisionOnHDR10Modes.contains(dolbyVisionOnHDR10Mode)
+                                ? dolbyVisionOnHDR10Mode
+                                : "hdr10PlusFirst"
+                        },
+                        set: { newValue in
+                            dolbyVisionOnHDR10Mode = newValue
+                        }
+                    ),
+                    options: dolbyVisionOnHDR10Modes,
+                    accentColor: accentColor,
+                    optionLabel: { mode in
+                        switch mode {
+                        case "on":
+                            return L10n.string("tvos_settings_on", fallback: "On")
+                        case "off":
+                            return L10n.string("tvos_settings_upscale_off", fallback: "Off")
+                        default:
+                            return L10n.string("tvos_settings_dv_on_hdr10_hdr10plus_first", fallback: "HDR10+ First")
+                        }
+                    }
+                )
+                .disabled(displayHasDolbyVision)
+                .opacity(displayHasDolbyVision ? 0.46 : 1)
 
                 SettingsOptionRow(
                     title: L10n.string("tvos_settings_upscale_scaler", fallback: "Upscaling Mode"),
@@ -15016,6 +15122,35 @@ private struct AudioVideoProcessingSettingsSection: View {
                         }
                     }
                 )
+
+                SettingsOptionRow(
+                    title: L10n.string("tvos_settings_hdr10_tone_mapping", fallback: "HDR10 Tone Mapping (BT.2390)"),
+                    subtitle: L10n.string(
+                        "tvos_settings_hdr10_tone_mapping_subtitle",
+                        fallback: "AetherEngine only (tvOS 26+). Maps high-nit HDR10 masters to your TV's peak brightness and rewrites HDR10 metadata so the TV does not dim midtones. Skips Dolby Vision and HDR10+; uses software output (E-AC-3 Atmos plays as surround bed). Applies next playback."
+                    ),
+                    selection: Binding(
+                        get: {
+                            guard AetherPlaybackController.supportsHDR10ToneMapping else { return "off" }
+                            return hdr10ToneMapTargets.contains(hdr10ToneMapTargetPeakNits)
+                                ? hdr10ToneMapTargetPeakNits
+                                : "off"
+                        },
+                        set: { newValue in
+                            hdr10ToneMapTargetPeakNits = newValue
+                        }
+                    ),
+                    options: hdr10ToneMapTargets,
+                    accentColor: accentColor,
+                    optionLabel: { option in
+                        if option == "off" {
+                            return L10n.string("tvos_settings_upscale_off", fallback: "Off")
+                        }
+                        return "\(option) nits"
+                    }
+                )
+                .disabled(!AetherPlaybackController.supportsHDR10ToneMapping)
+                .opacity(AetherPlaybackController.supportsHDR10ToneMapping ? 1 : 0.46)
             }
 
             SettingsGroup(
@@ -15053,6 +15188,11 @@ private struct AudioVideoProcessingSettingsSection: View {
                     )
                 }
             }
+        }
+        .task {
+            #if canImport(AetherEngine)
+            displayHasDolbyVision = AetherEngine.displayCapabilities.supportsDolbyVision
+            #endif
         }
     }
 }
@@ -22957,6 +23097,7 @@ private struct CollectionEditorSheet: View {
     @State private var focusGlowEnabled = true
     @State private var viewMode = "TABBED_GRID"
     @State private var showAllTab = true
+    @State private var showFocusedHero = true
     @State private var sidebarLayoutLocked = false
     @State private var folders: [[String: Any]] = []
     @State private var sourcePicker: FolderSourcePicker?
@@ -23089,6 +23230,14 @@ private struct CollectionEditorSheet: View {
                         }
                         .disabled(sidebarLayoutLocked)
                         .opacity(sidebarLayoutLocked ? 0.45 : 1)
+
+                        SettingsToggleRow(
+                            title: L10n.string("tvos_settings_show_focused_hero", fallback: "Show focused-title hero"),
+                            subtitle: L10n.string("tvos_settings_show_focused_hero_subtitle", fallback: "Show focused title backdrop, logo, and details above Rows"),
+                            isOn: $showFocusedHero,
+                            accentColor: accentColor,
+                            enabled: !sidebarLayoutLocked
+                        )
 
                         if sidebarLayoutLocked {
                             Text(L10n.string(
@@ -23224,6 +23373,7 @@ private struct CollectionEditorSheet: View {
         focusGlowEnabled = (existing["focusGlowEnabled"] as? Bool) ?? true
         viewMode = (existing["viewMode"] as? String) ?? "TABBED_GRID"
         showAllTab = (existing["showAllTab"] as? Bool) ?? true
+        showFocusedHero = (existing["showFocusedHero"] as? Bool) ?? true
         folders = (existing["folders"] as? [[String: Any]]) ?? []
         if folders.isEmpty {
             folders = [Self.makeEmptyFolder(title: "")]
@@ -23270,6 +23420,7 @@ private struct CollectionEditorSheet: View {
             "focusGlowEnabled": focusGlowEnabled,
             "viewMode": viewMode,
             "showAllTab": showAllTab,
+            "showFocusedHero": showFocusedHero,
             "folders": savedFolders
         ]
         if let backdrop = existing?["backdropImageUrl"] as? String {

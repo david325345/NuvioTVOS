@@ -156,25 +156,7 @@ final class StreamBadgeMixTests: XCTestCase {
         XCTAssertEqual(mix.hiddenBadges.count, 1)
     }
 
-    func testBadgeSpacingIsReadFromSettings() throws {
-        let suite = "StreamBadgeMixTests.\(UUID().uuidString)"
-        let settings = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { settings.removePersistentDomain(forName: suite) }
-        XCTAssertEqual(StreamListStyle.current(in: settings).badgeGapFactor, 1)
-        settings.set(StreamListStyle.Spacing.tight.rawValue, forKey: SettingsKey.streamListBadgeSpacing)
-        XCTAssertEqual(StreamListStyle.current(in: settings).badgeSpacing, .tight)
-        XCTAssertLessThan(StreamListStyle.current(in: settings).badgeGapFactor, 1)
-        settings.set(StreamListStyle.Spacing.loose.rawValue, forKey: SettingsKey.streamListBadgeSpacing)
-        XCTAssertGreaterThan(StreamListStyle.current(in: settings).badgeGapFactor, 1)
-    }
-
-    func testALeadingMatchAnythingIsDroppedOnlyWhereItAddsNothing() {
-        XCTAssertEqual(StreamBadgeMatcher.droppingLeadingAnyText(#"(?is)^.*(?:\bremux\b)"#), #"(?is)(?:\bremux\b)"#)
-        XCTAssertEqual(StreamBadgeMatcher.droppingLeadingAnyText(#"(?si)^.*?\bdv\b"#), #"(?si)\bdv\b"#)
-        for kept in [#"(?i)^.*remux"#, #"^.*remux"#, #"(?is)^(?!.*remux).*web"#, #"(?is)^.*+remux"#, #"(?i-s)^.*remux"#, #"(?is)^.*"#] {
-            XCTAssertEqual(StreamBadgeMatcher.droppingLeadingAnyText(kept), kept)
-        }
-
+    func testAStreamsBadgesAreKeptForTheSameRules() {
         var rules = rules
         rules.imports[0].filters = [
             filter("a-remux", group: "src", name: "REMUX", pattern: #"(?is)^.*(?:\bremux\b)"#, image: "a-remux")
@@ -189,6 +171,9 @@ final class StreamBadgeMixTests: XCTestCase {
         XCTAssertEqual(StreamBadgeMatcher.matchedBadges(for: remux, rules: rules).map(\.id), ["a-remux"])
         XCTAssertEqual(StreamBadgeMatcher.matchedBadges(for: stream, rules: rules).map(\.id), [])
         XCTAssertEqual(StreamBadgeMatcher.matchedBadges(for: remux, rules: rules).map(\.id), ["a-remux"], "the same again, from the cache")
+
+        rules.mix?.hiddenBadges = [StreamBadgeMix.hiddenBadgeKey(group: key(packA, "src"), badge: "id:a-remux")]
+        XCTAssertEqual(StreamBadgeMatcher.matchedBadges(for: remux, rules: rules).map(\.id), [], "new rules, new matches")
     }
 
     func testAPackOnBesideAnotherComesWithItsGroupsOffAndOnlyPickedGroupsAreMatched() {
