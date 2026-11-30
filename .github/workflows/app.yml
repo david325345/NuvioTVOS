@@ -32,8 +32,18 @@ jobs:
           run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow vm.yml --branch cs3bridge --status success \
             --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           [ -n "$run" ] || { echo "::error::no successful VM build yet"; exit 1; }
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n OpenJDKRuntime-tvos -D .build
-          (cd .build && ditto -x -k OpenJDKRuntime-tvos.xcframework.zip .)
+          # The xcframework's zip, from whichever of the run's artifacts holds it: the first VM
+          # builds gave it the same name as the device framework's artifact.
+          vm="$RUNNER_TEMP/vm"
+          mkdir -p "$vm" .build
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" \
+              --jq '.artifacts[] | select(.name | startswith("OpenJDKRuntime")) | .id'); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$vm/$id.zip"
+            ditto -x -k "$vm/$id.zip" "$vm/$id"
+          done
+          zip=$(find "$vm" -name OpenJDKRuntime-tvos.xcframework.zip | head -1)
+          [ -n "$zip" ] || { echo "::error::no OpenJDKRuntime-tvos.xcframework.zip in run $run"; exit 1; }
+          ditto -x -k "$zip" .build
           ls .build/OpenJDKRuntime.xcframework
           echo "::notice::VM from run $run"
 
