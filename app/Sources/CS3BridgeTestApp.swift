@@ -53,15 +53,30 @@ final class TestRun: ObservableObject {
     private var nextId = 0
     private var started = false
 
+    /// Also kept in Library/Caches/cs3-test.log, which CI reads from the simulator's container,
+    /// and in the system log (NSLog): stdout reaches CI only while simctl stays attached.
+    private let logFile: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("cs3-test.log")
+
     func log(_ line: String) {
         lines.append(line)
         print("CS3TEST \(line)")
         fflush(stdout)
+        NSLog("CS3TEST %@", line)
+        let entry = Data("CS3TEST \(line)\n".utf8)
+        if let handle = try? FileHandle(forWritingTo: logFile) {
+            handle.seekToEndOfFile()
+            handle.write(entry)
+            try? handle.close()
+        } else {
+            try? entry.write(to: logFile)
+        }
     }
 
     func start() async {
         guard !started else { return }
         started = true
+        try? FileManager.default.removeItem(at: logFile)
         let clock = ContinuousClock()
         let begin = clock.now
         do {
