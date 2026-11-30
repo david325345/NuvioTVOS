@@ -47,9 +47,13 @@ CC="$cc" CFLAGS="-O2" ./configure \
   --enable-static --disable-shared --disable-docs --disable-multi-os-directory
 make -j"$(sysctl -n hw.ncpu)"
 
+# libffi builds in a directory named after the configured triple (aarch64-apple-darwin…).
+lib=$(find . -path '*/.libs/libffi.a' | head -1)
+[ -n "$lib" ] || { echo "libffi.a not found" >&2; exit 1; }
+built="$(dirname "$(dirname "$lib")")"
 rm -rf "$SUPPORT" && mkdir -p "$SUPPORT/include"
-cp .libs/libffi.a "$SUPPORT/"
-cp include/ffi.h include/ffitarget.h "$SUPPORT/include/"
+cp "$lib" "$SUPPORT/"
+cp "$built/include/ffi.h" "$built/include/ffitarget.h" "$SUPPORT/include/"
 # The archive must say tvOS (or the tvOS simulator), or the framework's link refuses it.
 xcrun otool -l "$SUPPORT/libffi.a" | grep -m1 -A4 LC_BUILD_VERSION || true
 echo "libffi $LIBFFI_VERSION for $PLATFORM ready in $SUPPORT"
