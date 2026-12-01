@@ -111,6 +111,34 @@ static NSString *const kCaptureScript = @"(function(){\n"
     "  if (document.documentElement) scan(document.documentElement);\n"
     "})();";
 
+/// Starts a player that waits for a click: CloudStream's WebViewResolver pages often hold their stream
+/// until the player plays (JW Player, video.js, a bare video), and a hidden page gets no click. Three
+/// tries after the document is ready, in every frame; each says what it did (a note for the log).
+static NSString *const kNudgeScript = @"(function(){\n"
+    "  if (window.__cs3Nudge) return; window.__cs3Nudge = true;\n"
+    "  function note(text){ try { window.webkit.messageHandlers.cs3cap.postMessage({note: text}); } catch (e) {} }\n"
+    "  function nudge(round){\n"
+    "    var acted = [];\n"
+    "    try { if (typeof window.jwplayer === 'function') { var p = window.jwplayer();\n"
+    "      if (p && typeof p.play === 'function') { try { p.setMute(true); } catch (e) {} p.play(); acted.push('jwplayer'); } } } catch (e) {}\n"
+    "    try { if (window.videojs && window.videojs.getPlayers) { var ps = window.videojs.getPlayers();\n"
+    "      for (var k in ps) { if (ps[k]) { ps[k].muted(true); var r0 = ps[k].play(); if (r0 && r0.catch) r0.catch(function(){}); acted.push('videojs'); } } } } catch (e) {}\n"
+    "    try { document.querySelectorAll('video').forEach(function(v){ v.muted = true; var r = v.play();\n"
+    "      if (r && r.catch) r.catch(function(){}); acted.push('video'); }); } catch (e) {}\n"
+    "    try { var b = document.querySelector('.jw-icon-display, .jw-display-icon-container, .vjs-big-play-button, .plyr__control--overlaid, '\n"
+    "        + '.play-button, .playbutton, #play, #playbutton, [aria-label=\"Play\"], button[title=\"Play\"]');\n"
+    "      if (b) { b.click(); acted.push('click ' + (b.id || String(b.className).split(' ')[0] || b.tagName)); } } catch (e) {}\n"
+    "    var where = location.host + (window === window.top ? '' : ' (frame)');\n"
+    "    note('nudge ' + round + ' ' + where + ': ' + (acted.length ? acted.join(', ') : 'no player') + ', title \"' + String(document.title).slice(0, 60) + '\"');\n"
+    "  }\n"
+    "  [1500, 4000, 8000].forEach(function(ms, i){ setTimeout(function(){ nudge(i + 1); }, ms); });\n"
+    "})();";
+
+/// Where a page stands when nothing it asked for was the request wanted: for the log.
+static NSString *const kStateScript = @"JSON.stringify({title: String(document.title).slice(0, 80), href: location.href,\n"
+    "  videos: document.querySelectorAll('video').length, frames: document.querySelectorAll('iframe').length,\n"
+    "  text: (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').slice(0, 120)})";
+
 /// What the page shows now: whether it's a bot check (Cloudflare's or DDoS-Guard's), and Turnstile,
 /// whose box may want a click.
 static NSString *const kGlanceScript = @"(function(){\n"
@@ -193,6 +221,8 @@ NSInteger CS3MemoryAvailableMB(void) {
 @property(nonatomic, copy, nullable) void (^onCaptured)(NSString *url, NSString *_Nullable method);
 /// The main frame finished loading (nil) or failed.
 @property(nonatomic, copy, nullable) void (^onLoaded)(NSError *_Nullable error);
+/// What the page's own scripts of ours report (the nudges).
+@property(nonatomic, copy, nullable) void (^onNote)(NSString *note);
 @property(nonatomic, readonly) BOOL loadedOnce;
 - (instancetype)initCapturing:(BOOL)capture agent:(nullable NSString *)agent;
 - (void)load:(NSString *)url headers:(NSDictionary<NSString *, NSString *> *)headers;
@@ -200,6 +230,7 @@ NSInteger CS3MemoryAvailableMB(void) {
 - (void)cookiesForHost:(NSString *)host completion:(void (^)(NSArray<NSHTTPCookie *> *cookies))completion;
 - (void)close;
 - (void)captured:(NSString *)url method:(nullable NSString *)method;
+- (void)noted:(NSString *)note;
 @end
 
 @implementation CS3WeakHandler
@@ -208,6 +239,7 @@ NSInteger CS3MemoryAvailableMB(void) {
   NSString *url = [body[@"url"] isKindOfClass:NSString.class] ? body[@"url"] : nil;
   NSString *method = [body[@"method"] isKindOfClass:NSString.class] ? body[@"method"] : nil;
   if (url) [self.page captured:url method:method];
+  if ([body[@"note"] isKindOfClass:NSString.class]) [self.page noted:body[@"note"]];
 }
 @end
 
@@ -242,6 +274,8 @@ NSInteger CS3MemoryAvailableMB(void) {
                                                                  injectionTime:0
                                                               forMainFrameOnly:NO];
       [content addUserScript:script];
+      // At document end (1), in every frame: the player may be in one.
+      [content addUserScript:[[WK(@"WKUserScript") alloc] initWithSource:kNudgeScript injectionTime:1 forMainFrameOnly:NO]];
       CS3WeakHandler *handler = [CS3WeakHandler new];
       handler.page = self;
       [content addScriptMessageHandler:handler name:@"cs3cap"];
@@ -299,11 +333,16 @@ NSInteger CS3MemoryAvailableMB(void) {
   if (!_closed && _capture && self.onCaptured) self.onCaptured(url, method);
 }
 
+- (void)noted:(NSString *)note {
+  if (!_closed && self.onNote) self.onNote(note);
+}
+
 - (void)close {
   if (_closed) return;
   _closed = YES;
   self.onCaptured = nil;
   self.onLoaded = nil;
+  self.onNote = nil;
   [_web stopLoading];
   [_web setNavigationDelegate:nil];
   if (_capture) {
@@ -823,8 +862,9 @@ NSInteger CS3MemoryAvailableMB(void) {
   [_running addObject:page];
   NSMutableArray<NSArray *> *queue = [NSMutableArray array];
   __block BOOL busy = NO, done = NO, scripting = NO;
-  __block NSInteger seen = 0;
+  __block NSInteger seen = 0, notes = 0;
   __block NSString *found = nil;
+  __block NSString *state = nil;
   __weak CS3Page *weakPage = page;
 
   void (^finish)(void) = ^{
@@ -834,9 +874,9 @@ NSInteger CS3MemoryAvailableMB(void) {
     [strongPage close];
     if (strongPage) [self->_running removeObject:strongPage];
     [self reply:rid with:@{}];
-    [self note:[NSString stringWithFormat:@"resolve %@: %@ in %@, %ld requests seen", host,
+    [self note:[NSString stringWithFormat:@"resolve %@: %@ in %@, %ld requests seen%@", host,
                                           found ? [@"found " stringByAppendingString:Short(found, 70)] : @"nothing matched",
-                                          Seconds(start), (long)seen]];
+                                          Seconds(start), (long)seen, state ? [@"; page " stringByAppendingString:state] : @""]];
   };
   __block void (^pump)(void);
   void (^pumpOnce)(void) = ^{
@@ -882,10 +922,33 @@ NSInteger CS3MemoryAvailableMB(void) {
       if (self.log) self.log([NSString stringWithFormat:@"web: resolve %@: %@", host, error.localizedDescription]);
     }
   };
+  page.onNote = ^(NSString *text) {
+    if (++notes <= 12 && self.log) self.log([NSString stringWithFormat:@"web: resolve %@: %@", host, Short(text, 160)]);
+  };
   [page load:url headers:headers];
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeoutMs / 1000.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-    finish();
-    pump = nil;
+    if (done) {
+      pump = nil;
+      return;
+    }
+    // Nothing it asked for was the request wanted: where the page stands, for the log, then the end.
+    __block BOOL ended = NO;
+    void (^end)(void) = ^{
+      if (ended) return;
+      ended = YES;
+      finish();
+      pump = nil;
+    };
+    [weakPage evaluate:kStateScript
+            completion:^(id value, NSString *error) {
+              NSDictionary *seenState = ParseJSON(value);
+              if (seenState) {
+                state = [NSString stringWithFormat:@"\"%@\" (%@ videos, %@ frames) %@", seenState[@"title"], seenState[@"videos"],
+                                                   seenState[@"frames"], Short([seenState[@"text"] description], 80)];
+              }
+              end();
+            }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), end);
   });
 }
 

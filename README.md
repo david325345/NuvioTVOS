@@ -50,6 +50,7 @@ What tvOS needs beyond iOS:
 | Patch | What |
 |---|---|
 | `cs3-compose-stable.patch` | Extensions built with the Compose compiler (Phisher's, among others) read `$stable`, Compose's stability mask, from CloudStream's classes too, which the engine's don't have: `NoSuchFieldError` as they load. The DEX converter reads it as 0; only Compose's runtime uses it. |
+| `cs3-convert-progress.patch` | The converter reports how far it is (`convertProgress` events: classes done of all), for the app to show: on an Apple TV a big extension's first conversion takes minutes. |
 
 ## The browser
 

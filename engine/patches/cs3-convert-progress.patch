@@ -1,0 +1,91 @@
+diff --git a/packages/cs3_engine/engine/engine-jvm/src/main/kotlin/dev/akash/cs3engine/jvm/Dex2Jar.kt b/packages/cs3_engine/engine/engine-jvm/src/main/kotlin/dev/akash/cs3engine/jvm/Dex2Jar.kt
+--- a/packages/cs3_engine/engine/engine-jvm/src/main/kotlin/dev/akash/cs3engine/jvm/Dex2Jar.kt
++++ b/packages/cs3_engine/engine/engine-jvm/src/main/kotlin/dev/akash/cs3engine/jvm/Dex2Jar.kt
+@@ -14,6 +14,7 @@
+ import com.googlecode.d2j.reader.DexFileReader
+ import com.googlecode.d2j.reader.MultiDexFileReader
+ import com.googlecode.dex2jar.ir.IrMethod
++import dev.akash.cs3engine.host.HostHooks
+ import org.objectweb.asm.ClassReader
+ import org.objectweb.asm.ClassVisitor
+ import org.objectweb.asm.ClassWriter
+@@ -33,6 +34,7 @@
+ import java.util.concurrent.Semaphore
+ import java.util.concurrent.atomic.AtomicBoolean
+ import java.util.concurrent.atomic.AtomicInteger
++import java.util.concurrent.atomic.AtomicLong
+ import java.util.concurrent.atomic.AtomicReference
+ import java.util.zip.ZipEntry
+ import java.util.zip.ZipFile
+@@ -198,9 +200,10 @@
+                 failedMethods.incrementAndGet()
+             }
+         }
++        val progress = Progress(cs3, started)
+         val classes = try {
+             // DEX 037+ becomes Java 8 class files, which only verify with stack map frames.
+-            convertClasses(reader, dexVersion(cs3) >= 37, handler, failedMethods, outOfMemory, interfaces)
++            convertClasses(reader, dexVersion(cs3) >= 37, handler, failedMethods, outOfMemory, interfaces, progress)
+         } catch (e: OutOfMemoryError) {
+             // Reading a huge plugin can exhaust the heap too.
+             failedMethods.incrementAndGet()
+@@ -208,6 +211,7 @@
+             emptyList()
+         }
+         val jvmClasses = writeJar(File(dir, JAR), classes)
++        progress.report(reader.classNames.size, reader.classNames.size, "done")
+         val props = Properties()
+         props["dexClasses"] = reader.classNames.size.toString()
+         props["jvmClasses"] = jvmClasses.toString()
+@@ -227,6 +231,7 @@
+         failedMethods: AtomicInteger,
+         outOfMemory: AtomicBoolean,
+         interfaces: MutableSet<String>,
++        progress: Progress? = null,
+     ): List<Pair<String, ByteArray>> {
+         // Read as Dex2jar.doTranslate reads it.
+         val dex = DexFileNode()
+@@ -238,6 +243,7 @@
+             handler.handleFileException(e)
+         }
+         val nodes: List<DexClassNode> = dex.clzs.orEmpty()
++        progress?.report(0, nodes.size, "read")
+         val localClasses = LocalClasses.of(nodes)
+         val parents = HashMap<String, String>()
+         for (node in nodes) node.superClass?.let { parents[internalName(node.className)] = internalName(it) }
+@@ -260,6 +266,7 @@
+                 failure.compareAndSet(null, t)
+             } finally {
+                 finished.countDown()
++                progress?.report(nodes.size - finished.count.toInt(), nodes.size, "converting")
+             }
+         }
+ 
+@@ -290,6 +297,27 @@
+         return output.filterNotNull()
+     }
+ 
++    /**
++     * How a conversion is getting on, for the app to show: a `convertProgress` event ({file, done, total, ms,
++     * stage: read, converting, done}) when the DEX has been read, at most once a second while its classes
++     * convert, and when the jar is written. On iOS's interpreter a big extension takes minutes.
++     */
++    internal class Progress(private val cs3: File, private val started: Long) {
++        private val last = AtomicLong(0)
++
++        fun report(done: Int, total: Int, stage: String) {
++            val now = System.nanoTime()
++            val previous = last.get()
++            if (stage == "converting" && (now - previous < 1_000_000_000L || !last.compareAndSet(previous, now))) return
++            if (stage != "converting") last.set(now)
++            val path = cs3.path.replace("\\", "\\\\").replace("\"", "\\\"")
++            val ms = (now - started) / 1_000_000
++            HostHooks.event(
++                """{"event":"convertProgress","file":"$path","done":$done,"total":$total,"ms":$ms,"stage":"$stage"}""",
++            )
++        }
++    }
++
+     private fun DexClassNode.codeSize(): Int = methods.orEmpty().sumOf { it.codeSize() }
+ 
+     private fun DexMethodNode.codeSize(): Int = codeNode?.stmts?.size ?: 0

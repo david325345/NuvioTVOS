@@ -20,6 +20,9 @@ struct CS3BridgeTestApp: App {
 struct LogView: View {
     @ObservedObject var run: TestRun
 
+    /// The screen's lines: one fewer while a conversion's bar shows.
+    private var conversionLines: Int { run.conversion == nil ? 46 : 44 }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline) {
@@ -36,7 +39,20 @@ struct LogView: View {
                     .lineLimit(1)
             }
             .padding(.bottom, 6)
-            ForEach(Array(run.screen.suffix(46).enumerated()), id: \.offset) { _, line in
+            if let conversion = run.conversion {
+                HStack(spacing: 16) {
+                    Text("Converting \(conversion.name)")
+                        .font(.system(size: 18, weight: .semibold))
+                    ProgressView(value: Double(conversion.done), total: Double(max(conversion.total, 1)))
+                        .tint(.cyan)
+                        .frame(width: 600)
+                    Text("\(conversion.done) / \(conversion.total) classes · \(conversion.elapsed)")
+                        .font(.system(size: 18, design: .monospaced))
+                }
+                .foregroundColor(.cyan)
+                .padding(.bottom, 6)
+            }
+            ForEach(Array(run.screen.suffix(conversionLines).enumerated()), id: \.offset) { _, line in
                 Text(line)
                     .font(.system(size: 15, design: .monospaced))
                     .lineLimit(1)
@@ -67,6 +83,16 @@ final class Once {
     }
 }
 
+/// A DEX conversion under way, as the engine reports it (convertProgress).
+struct Conversion {
+    let name: String
+    let done: Int
+    let total: Int
+    let seconds: Double
+
+    var elapsed: String { String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60) }
+}
+
 /// One extension to run (Tests.json).
 struct PluginTest: Decodable {
     let name: String
@@ -94,6 +120,8 @@ struct PluginResult {
     var convertSeconds: Double?
     var cached = false
     var file: URL?
+    /// Which search result gave the links: the first, or the second when the first gave none.
+    var usedResult = 1
 }
 
 @MainActor
@@ -103,6 +131,9 @@ final class TestRun: ObservableObject {
     @Published var status = "starting"
     /// Where a computer on the same network finds the log.
     @Published var address = ""
+    /// The conversion under way, for its bar.
+    @Published var conversion: Conversion?
+    private var lastProgressLog = 0.0
 
     private var engine: CS3Engine?
     private var web: CS3WebHost?
@@ -239,11 +270,37 @@ final class TestRun: ObservableObject {
             log("event \(raw.prefix(200))")
             return
         }
+        if event["event"] as? String == "convertProgress" {
+            converting(event)
+            return
+        }
         if web?.handleEvent(event) == true {
             log("event webRequest \(event["op"] ?? "?") \(String(describing: event["url"] ?? "").prefix(120))")
             return
         }
         log("event \(raw.prefix(200))")
+    }
+
+    /// The engine's report on a conversion: the bar, the status line and, every 10 s, the log.
+    private func converting(_ event: [String: Any]) {
+        let done = event["done"] as? Int ?? 0
+        let total = event["total"] as? Int ?? 0
+        let seconds = (event["ms"] as? Double ?? 0) / 1000
+        let stage = event["stage"] as? String ?? ""
+        let name = URL(fileURLWithPath: event["file"] as? String ?? "?").deletingPathExtension().lastPathComponent
+        if stage == "done" {
+            conversion = nil
+            log(String(format: "%@: converted %ld classes in %.1f s", name, total, seconds))
+            return
+        }
+        if stage == "read" { lastProgressLog = 0 }
+        let now = Conversion(name: name, done: done, total: total, seconds: seconds)
+        conversion = now
+        status = "\(name): converting \(done) / \(total) classes · \(now.elapsed)"
+        if stage == "read" || seconds - lastProgressLog >= 10 {
+            lastProgressLog = seconds
+            log("\(name): converting, \(done) / \(total) classes after \(now.elapsed)")
+        }
     }
 
     // MARK: - One extension
@@ -266,8 +323,10 @@ final class TestRun: ObservableObject {
             result.file = file
 
             step("loadPlugin")
-            // Converting a big extension's DEX takes the interpreter a while the first time.
-            let loaded = try await call("loadPlugin", ["path": file.path, "url": test.url], timeout: 300)
+            // Converting a big extension's DEX takes the interpreter minutes the first time: one at a
+            // time, as long as it takes (the bar shows how far it is); half an hour is a hang.
+            let loaded = try await call("loadPlugin", ["path": file.path, "url": test.url], timeout: 1800)
+            conversion = nil
             log("\(test.name): loadPlugin \(compact(loaded))")
             if let notes = loaded["notes"] as? [String: Any] {
                 if let ms = notes["convertMs"] as? Double { result.convertSeconds = ms / 1000 }
@@ -289,28 +348,45 @@ final class TestRun: ObservableObject {
             for item in items.prefix(3) {
                 log("\(test.name):   \(item["name"] ?? "?") · \(item["url"] ?? "?")")
             }
-            guard let first = items.first, let url = first["url"] as? String else {
+            if items.isEmpty {
                 throw EngineError(description: "no results for \"\(test.query)\"")
             }
 
-            step("load")
-            let details = try await call("load", ["provider": provider, "url": url, "plugin": file.path], timeout: 75)
-            log("\(test.name): load \(details["name"] ?? "?") (\(details["type"] ?? "?")), keys \(details.keys.sorted().joined(separator: ","))")
-            guard let data = linkData(details) else {
-                throw EngineError(description: "load gave nothing for loadLinks")
-            }
+            // The first result, and the second when the first gives nothing to play (an empty item):
+            // not after a timeout or an error, which the next one would meet too.
+            var lastError: Error?
+            for (index, item) in items.prefix(2).enumerated() {
+                guard let url = item["url"] as? String else { continue }
+                if index > 0 { log("\(test.name): the next result: \(item["name"] ?? "?")") }
+                do {
+                    step("load")
+                    let details = try await call("load", ["provider": provider, "url": url, "plugin": file.path], timeout: 75)
+                    log("\(test.name): load \(details["name"] ?? "?") (\(details["type"] ?? "?")), keys \(details.keys.sorted().joined(separator: ","))")
+                    guard let data = linkData(details) else {
+                        throw EngineError(description: "load gave nothing for loadLinks")
+                    }
 
-            step("loadLinks")
-            let links = try await call("loadLinks", ["provider": provider, "data": data, "timeoutMs": 60000, "plugin": file.path], timeout: 110)
-            let found2 = links["links"] as? [[String: Any]] ?? []
-            result.links = found2.count
-            result.subtitles = (links["subtitles"] as? [Any])?.count ?? 0
-            for link in found2.prefix(4) {
-                log("\(test.name):   \(link["name"] ?? "?") · \(link["type"] ?? "?") · \(String(describing: link["url"] ?? "?").prefix(110))")
+                    step("loadLinks")
+                    let links = try await call("loadLinks", ["provider": provider, "data": data, "timeoutMs": 60000, "plugin": file.path], timeout: 180)
+                    let found2 = links["links"] as? [[String: Any]] ?? []
+                    result.links = found2.count
+                    result.subtitles = (links["subtitles"] as? [Any])?.count ?? 0
+                    for link in found2.prefix(4) {
+                        log("\(test.name):   \(link["name"] ?? "?") · \(link["type"] ?? "?") · \(String(describing: link["url"] ?? "?").prefix(110))")
+                    }
+                    if let error = links["error"] { log("\(test.name): loadLinks error \(error)") }
+                    if found2.isEmpty { throw EngineError(description: "no links") }
+                    result.ok = true
+                    result.usedResult = index + 1
+                    lastError = nil
+                    break
+                } catch {
+                    lastError = error
+                    let text = "\(error)"
+                    if !(text.contains("no links") || text.contains("gave nothing") || text.contains("returned nothing")) { break }
+                }
             }
-            if let error = links["error"] { log("\(test.name): loadLinks error \(error)") }
-            if found2.isEmpty { throw EngineError(description: "no links") }
-            result.ok = true
+            if let lastError { throw lastError }
         } catch {
             result.problem = "\(error)"
             result.category = category(of: "\(error)")
@@ -352,7 +428,8 @@ final class TestRun: ObservableObject {
     private func line(for result: PluginResult) -> String {
         var parts = ["\(result.ok ? "✓" : "✗") \(result.test.name)"]
         if result.ok {
-            parts.append("\(result.results) results · \(result.links) links" + (result.subtitles > 0 ? " · \(result.subtitles) subs" : ""))
+            parts.append("\(result.results) results · \(result.links) links" + (result.subtitles > 0 ? " · \(result.subtitles) subs" : "")
+                + (result.usedResult > 1 ? " (2nd result)" : ""))
         } else {
             parts.append("\(result.stage): \(result.category ?? "error")")
         }
@@ -379,6 +456,7 @@ final class TestRun: ObservableObject {
         if let category = result.category { row["category"] = category }
         if let problem = result.problem { row["problem"] = String(problem.prefix(2000)) }
         if let convert = result.convertSeconds { row["convertSeconds"] = (convert * 10).rounded() / 10 }
+        if result.usedResult > 1 { row["usedResult"] = result.usedResult }
         rows.append(row)
     }
 
