@@ -6,7 +6,7 @@ name: CS3Bridge bulk test
 on:
   push:
     branches: [cs3bridge]
-    paths: ["bulk/**", ".github/workflows/bulk.yml"]
+    paths: ["bulk/**", "engine/**", ".github/workflows/bulk.yml"]
 
 permissions:
   contents: read
@@ -33,6 +33,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # An engine build of this same commit (its patches changed): wait for it, and take
+          # nothing older if it fails.
+          own=$(gh run list -R "$GITHUB_REPOSITORY" --workflow engine.yml --branch cs3bridge --commit "$GITHUB_SHA" \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$own" ]; then
+            gh run watch "$own" -R "$GITHUB_REPOSITORY" --interval 30 > /dev/null || true
+            [ "$(gh run view "$own" -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success ] \
+              || { echo "::error::the engine build of this commit (run $own) failed"; exit 1; }
+          fi
           run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow engine.yml --branch cs3bridge --status success \
             --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           [ -n "$run" ] || { echo "::error::no successful engine build yet"; exit 1; }
