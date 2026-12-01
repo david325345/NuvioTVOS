@@ -1,0 +1,24 @@
+diff --git a/packages/cs3_engine/engine/app-shims/src/main/kotlin/com/lagradost/cloudstream3/syncproviders/providers/OpenSubtitlesApi.kt b/packages/cs3_engine/engine/app-shims/src/main/kotlin/com/lagradost/cloudstream3/syncproviders/providers/OpenSubtitlesApi.kt
+new file mode 100644
+--- /dev/null
++++ b/packages/cs3_engine/engine/app-shims/src/main/kotlin/com/lagradost/cloudstream3/syncproviders/providers/OpenSubtitlesApi.kt
+@@ -0,0 +1,19 @@
++// Adapted from CloudStream (https://github.com/recloudstream/cloudstream), GPL-3.0.
++package com.lagradost.cloudstream3.syncproviders.providers
++
++/**
++ * OpenSubtitles, as far as extensions reach into it: its companion's constants and the headers its requests
++ * carry, which some extensions send with their own (3isk). Without the class an extension that reads them
++ * fails (NoSuchFieldError on the engine's placeholder). The app's API key isn't among them: the engine
++ * signs in to no subtitle service.
++ */
++class OpenSubtitlesApi {
++    companion object {
++        const val HOST = "https://api.opensubtitles.com/api/v1"
++        const val TAG = "OPENSUBS"
++        const val COOLDOWN_DURATION: Long = 1000L * 30L
++        var currentCoolDown: Long = 0L
++        const val userAgent = "Cloudstream3 v0.2"
++        val headers = mapOf("user-agent" to userAgent)
++    }
++}

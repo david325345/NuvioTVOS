@@ -345,9 +345,27 @@ final class TestRun: ObservableObject {
                 throw EngineError(description: "the extension registered no provider")
             }
 
-            step("search")
-            let found = try await call("search", ["provider": provider, "query": test.query, "plugin": file.path], timeout: 75)
-            let items = (found["items"] as? [[String: Any]] ?? []).filter { $0["url"] is String }
+            // A title the site has: the first of its main page's first section, as the bulk test takes it;
+            // a search when there's no main page or it gives nothing.
+            var items: [[String: Any]] = []
+            let described = providers.first { $0["name"] as? String == provider }
+            if described?["hasMainPage"] as? Bool == true, let section = (described?["sections"] as? [String])?.first {
+                step("mainPage")
+                do {
+                    let page = try await call("mainPage", ["provider": provider, "section": section, "plugin": file.path], timeout: 75)
+                    for list in page["sections"] as? [[String: Any]] ?? [] {
+                        items += (list["items"] as? [[String: Any]] ?? []).filter { $0["url"] is String }
+                        if let error = list["error"] { log("\(test.name): mainPage \(section): \(error)") }
+                    }
+                } catch {
+                    log("\(test.name): mainPage failed: \(String(describing: error).prefix(400))")
+                }
+            }
+            if items.isEmpty {
+                step("search")
+                let found = try await call("search", ["provider": provider, "query": test.query, "plugin": file.path], timeout: 75)
+                items = (found["items"] as? [[String: Any]] ?? []).filter { $0["url"] is String }
+            }
             result.results = items.count
             for item in items.prefix(3) {
                 log("\(test.name):   \(item["name"] ?? "?") · \(item["url"] ?? "?")")
@@ -542,7 +560,9 @@ final class TestRun: ObservableObject {
         let ok = results.filter(\.ok).count
         var lines = ["Summary: \(ok) of \(results.count) extensions gave links"]
         var groups: [String] = []
-        for group in ["baseline", "plain", "popular", "cloudflare", "webview", "big"] {
+        var order: [String] = []
+        for result in results where !order.contains(result.test.group) { order.append(result.test.group) }
+        for group in order {
             let members = results.filter { $0.test.group == group }
             if members.isEmpty { continue }
             groups.append("\(group) \(members.filter(\.ok).count)/\(members.count)")

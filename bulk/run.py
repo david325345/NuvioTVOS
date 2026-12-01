@@ -23,6 +23,7 @@ import threading
 import time
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) CS3Bridge bulk test"
@@ -128,6 +129,9 @@ class Engine:
 def download(url, folder):
     os.makedirs(folder, exist_ok=True)
     target = os.path.join(folder, os.path.basename(url.split("?")[0]) or "plugin.cs3")
+    # Some repositories name their files with spaces ("CNC Verse.cs3"): the URL wants them escaped.
+    parts = urllib.parse.urlsplit(url)
+    url = urllib.parse.urlunsplit(parts._replace(path=urllib.parse.quote(urllib.parse.unquote(parts.path))))
     request = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(request, timeout=60) as response, open(target, "wb") as out:
         shutil.copyfileobj(response, out)

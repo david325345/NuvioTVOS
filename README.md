@@ -13,9 +13,8 @@ stand-ins, and a JSON protocol between the app and the engine. CS3Bridge brings 
 2. **The engine** (`engine/`, workflow `CS3Bridge engine`): SkyStream's, built from source at
    the commit SkyStream pins, with CS3Bridge's patches (`engine/patches`).
 3. **The test app** (`app/`, workflow `CS3Bridge test app`): works. It starts the VM and the
-   engine, checks the browser, and runs the extensions in `app/Sources/Tests.json` (a mix of
-   plain ones, ones behind Cloudflare and ones that use WebViewResolver), one line each on the
-   screen; a computer on the same network sees the whole log at the address the screen shows
+   engine, checks the browser, and runs the extensions in `app/Sources/Tests.json` (now the 61
+   that asked for a browser in the bulk test, and two baselines), one line each on the screen; a computer on the same network sees the whole log at the address the screen shows
    (port 8080). The first one, Internet Archive, ran through hello → loadPlugin → search → load
    → loadLinks in 6.5 s on an Apple TV; of the 29, 13 gave links on the first run. The workflow
    builds the IPA; it runs the app in the tvOS simulator too when the commit message says
@@ -57,6 +56,7 @@ What tvOS needs beyond iOS:
 | `01-compose-stable.patch` | Extensions built with the Compose compiler (Phisher's, among others) read `$stable`, Compose's stability mask, from CloudStream's classes too, which the engine's don't have: `NoSuchFieldError` as they load. The DEX converter reads it as 0; only Compose's runtime uses it. |
 | `02-convert-progress.patch` | The converter reports how far it is (`convertProgress` events: classes done of all), for the app to show: on an Apple TV a big extension's first conversion takes minutes. |
 | `03-big-methods.patch` | A method the converter can't convert (out of memory, too deep, over the JVM's 64 KB, or over 12 000 statements, which isn't tried) throws when called instead of losing its class: StreamPlay lost `StreamPlayExtractor`, a quarter of its code, to two methods of 16 000 and 17 000 statements. Big methods convert one at a time; loadPlugin's notes list the stubbed ones. |
+| `04-opensubtitles-stand-in.patch` | CloudStream's `OpenSubtitlesApi` with its companion (constants and request headers, no API key): extensions that read them (3isk) failed on the engine's placeholder with `NoSuchFieldError`. |
 
 ## The browser
 
