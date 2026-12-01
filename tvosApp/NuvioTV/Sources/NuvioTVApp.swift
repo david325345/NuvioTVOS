@@ -70,10 +70,13 @@ struct NuvioTVApp: App {
             if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
                 Color.black
             } else {
-                ContentView()
-                    .environmentObject(atvloadlyService)
-                    .overlay { CardDisintegrationOverlay() }
-                    .overlay { LaunchSplashOverlay() }
+                // CS3Bridge: while a CloudStream extension is prepared, its progress and nothing else.
+                CS3BusyGate {
+                    ContentView()
+                        .environmentObject(atvloadlyService)
+                        .overlay { CardDisintegrationOverlay() }
+                }
+                .overlay { LaunchSplashOverlay() }
             }
         }
     }

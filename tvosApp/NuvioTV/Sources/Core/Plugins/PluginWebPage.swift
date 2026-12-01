@@ -67,11 +67,12 @@ h3.section { margin: 14px 0 4px; font-size: 14px; color: var(--muted); }
   <header>
     <h1>Nuvio Plugins</h1>
     <p id="status">Connected to your Apple TV. Changes apply there right away.</p>
+    <p class="muted"><a href="cs3">CloudStream log</a></p>
   </header>
 
   <section class="card">
     <h2>Add a repository</h2>
-    <p class="muted">The link to a plugin manifest.json (a GitHub link works too) or a short code. The repository list syncs with your Nuvio account.</p>
+    <p class="muted">The link to a plugin manifest.json (a GitHub link works too), a CloudStream repository (repo.json, plugins.json) or a short code. The repository list syncs with your Nuvio account.</p>
     <div class="row">
       <input class="grow" id="repoUrl" type="text" placeholder="https://…/manifest.json" autocomplete="off" spellcheck="false">
       <button class="primary" id="addRepo">Add</button>

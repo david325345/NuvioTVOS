@@ -1,0 +1,518 @@
+import CryptoKit
+import Foundation
+import UIKit
+
+/// CloudStream plugins on Apple TV (CS3Bridge): SkyStream's CloudStream engine in an OpenJDK
+/// Zero VM. The VM's code ships in the app (Vendor/OpenJDKRuntime); its Java class library
+/// and the engine (the "runtime") are downloaded the first time someone turns a CloudStream
+/// plugin on, so Nuvio stays small for everyone else.
+///
+/// tvOS gives apps no lasting storage outside Caches, which the system may empty while Nuvio
+/// isn't running: the runtime and the converted plugins come back by themselves (downloaded
+/// and converted again) the next time a plugin is needed.
+@MainActor
+final class CS3Runtime: ObservableObject {
+    static let shared = CS3Runtime()
+
+    /// The runtime this build uses: a release of david325345/NuvioTVOS ("CS3Bridge runtime
+    /// for Nuvio", which prints these values). The VM in Vendor/OpenJDKRuntime comes from
+    /// the same release.
+    enum Release {
+        static let tag = "cs3-runtime-r1"
+        static let url = URL(string: "https://github.com/david325345/NuvioTVOS/releases/download/cs3-runtime-r1/cs3-runtime.zip")!
+        static let sha256 = "SHA256_PENDING"
+        static let size: Int64 = 0
+    }
+
+    enum InstallState: Equatable {
+        case missing
+        case downloading(received: Int64, total: Int64)
+        case unpacking
+        case ready
+        case failed(String)
+    }
+
+    /// What the full-screen overlay shows while Nuvio waits for CS3Bridge (a download, a
+    /// plugin's conversion): nothing else happens meanwhile.
+    struct Activity: Equatable {
+        var title: String
+        var detail: String
+        var progress: Double?
+        var startedAt: Date
+    }
+
+    @Published private(set) var installState: InstallState
+    @Published private(set) var activity: Activity? = nil
+
+    private var engine: CS3Engine?
+    private var web: CS3WebHost?
+    private var nextID = 0
+    private var installTask: Task<Void, Error>?
+    /// Plugin files being loaded, by path: the names conversion progress shows.
+    private var fileNames: [String: String] = [:]
+    private var lastProgressLog: Double = 0
+    nonisolated private static let removeKey = "cs3.runtime.removeOnLaunch"
+
+    private init() {
+        if UserDefaults.standard.bool(forKey: Self.removeKey) {
+            UserDefaults.standard.removeObject(forKey: Self.removeKey)
+            try? FileManager.default.removeItem(at: Self.root)
+        }
+        installState = Self.isInstalledOnDisk ? .ready : .missing
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in CS3Runtime.shared.releaseMemory(reason: "a memory warning") }
+        }
+    }
+
+    // MARK: - Folders
+
+    nonisolated static var root: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("CS3Bridge", isDirectory: true)
+    }
+
+    nonisolated static var runtimeFolder: URL { root.appendingPathComponent("runtime-\(Release.tag)", isDirectory: true) }
+    nonisolated static var javaHome: URL { runtimeFolder.appendingPathComponent("java", isDirectory: true) }
+    nonisolated static var engineFolder: URL { runtimeFolder.appendingPathComponent("engine", isDirectory: true) }
+    /// The engine's own data: converted plugins, the plugins' settings.
+    nonisolated static var dataFolder: URL { root.appendingPathComponent("data", isDirectory: true) }
+    /// The downloaded .cs3 files.
+    nonisolated static var pluginsFolder: URL { root.appendingPathComponent("plugins", isDirectory: true) }
+    nonisolated static var markerFile: URL { runtimeFolder.appendingPathComponent("installed.json") }
+
+    nonisolated static var isInstalledOnDisk: Bool {
+        let files = FileManager.default
+        guard files.fileExists(atPath: markerFile.path),
+              files.fileExists(atPath: javaHome.appendingPathComponent("lib/modules").path),
+              let jars = try? files.contentsOfDirectory(atPath: engineFolder.path) else { return false }
+        return jars.contains { $0.hasSuffix(".jar") }
+    }
+
+    var isReady: Bool { installState == .ready }
+
+    /// Whether the VM runs (it can't be stopped again while Nuvio runs).
+    var engineRunning: Bool { engine?.started == true }
+
+    // MARK: - Installing
+
+    /// Downloads and unpacks the runtime unless it is there. Shows the overlay meanwhile.
+    func install() async throws {
+        if Self.isInstalledOnDisk {
+            installState = .ready
+            return
+        }
+        if let installTask {
+            try await installTask.value
+            return
+        }
+        let task = Task { @MainActor in try await self.performInstall() }
+        installTask = task
+        defer { installTask = nil }
+        do {
+            try await task.value
+        } catch {
+            installState = .failed(error.localizedDescription)
+            activity = nil
+            log("runtime: \(error.localizedDescription)")
+            throw error
+        }
+    }
+
+    private func performInstall() async throws {
+        log("runtime: downloading \(Release.url.absoluteString)")
+        let expected = Release.size
+        installState = .downloading(received: 0, total: expected)
+        activity = Activity(
+            title: L10n.string("cs3_runtime_downloading", fallback: "Downloading CloudStream support"),
+            detail: L10n.string("cs3_runtime_downloading_detail", fallback: "Once: the Java runtime and the engine that run CloudStream plugins"),
+            progress: 0,
+            startedAt: Date()
+        )
+        try FileManager.default.createDirectory(at: Self.root, withIntermediateDirectories: true)
+        let zip = Self.root.appendingPathComponent("cs3-runtime-download.zip")
+        let file = try await CS3Download.file(from: Release.url, to: zip) { received, total in
+            Task { @MainActor in
+                let size = total > 0 ? total : expected
+                CS3Runtime.shared.downloadProgressed(received: received, total: size)
+            }
+        }
+        installState = .unpacking
+        activity = Activity(
+            title: L10n.string("cs3_runtime_installing", fallback: "Installing CloudStream support"),
+            detail: L10n.string("cs3_runtime_installing_detail", fallback: "Unpacking the Java runtime and the engine"),
+            progress: nil,
+            startedAt: Date()
+        )
+        let target = Self.runtimeFolder
+        let root = Self.root
+        try await Task.detached(priority: .userInitiated) {
+            try CS3RuntimeInstaller.install(zip: file, into: target, root: root, sha256: Release.sha256, size: Release.size)
+        }.value
+        installState = .ready
+        activity = nil
+        log("runtime: ready (\(Release.tag))")
+    }
+
+    private func downloadProgressed(received: Int64, total: Int64) {
+        guard case .downloading = installState else { return }
+        installState = .downloading(received: received, total: total)
+        guard var current = activity else { return }
+        current.progress = total > 0 ? min(1, Double(received) / Double(total)) : nil
+        current.detail = String(format: "%.0f / %.0f MB", Double(received) / 1_048_576, Double(max(total, received)) / 1_048_576)
+        activity = current
+    }
+
+    /// Removes the runtime, the converted plugins and the downloaded plugin files. While the
+    /// VM runs it uses them: they go when Nuvio starts the next time.
+    /// - Returns: false when the removal waits for the next start.
+    @discardableResult
+    func remove() -> Bool {
+        if engineRunning {
+            UserDefaults.standard.set(true, forKey: Self.removeKey)
+            log("runtime: removed when Nuvio starts the next time (the engine runs)")
+            return false
+        }
+        try? FileManager.default.removeItem(at: Self.root)
+        installState = .missing
+        log("runtime: removed")
+        return true
+    }
+
+    // MARK: - The engine
+
+    private func ensureEngine() throws -> CS3Engine {
+        if let engine { return engine }
+        guard Self.isInstalledOnDisk else {
+            throw CS3Error(L10n.string("cs3_runtime_missing", fallback: "CloudStream support is not downloaded."))
+        }
+        try FileManager.default.createDirectory(at: Self.dataFolder, withIntermediateDirectories: true)
+        let engine = CS3Engine(javaHome: Self.javaHome.path, engineDir: Self.engineFolder.path, dataDir: Self.dataFolder.path)
+        let web = CS3WebHost(engine: engine)
+        web.log = { line in CS3Log.shared.add("web: \(line)") }
+        engine.onEvent = { event in
+            Task { @MainActor in CS3Runtime.shared.handleEvent(event) }
+        }
+        if let problem = web.loadWebKit() {
+            log("browser: \(problem)")
+        } else {
+            log("browser: \(web.webKitInfo)")
+        }
+        self.engine = engine
+        self.web = web
+        log("engine: starting the VM")
+        return engine
+    }
+
+    /// One engine call (``CS3Engine``'s JSON protocol), given up on after `timeout` seconds
+    /// (the engine may still finish it). Installs the runtime first when it isn't there.
+    func call(_ method: String, _ params: [String: Any] = [:], timeout: TimeInterval) async throws -> [String: Any] {
+        if !Self.isInstalledOnDisk {
+            try await install()
+        }
+        let engine = try ensureEngine()
+        nextID += 1
+        let request: [String: Any] = ["id": nextID, "method": method, "params": params]
+        let data = try JSONSerialization.data(withJSONObject: request)
+        guard let body = String(data: data, encoding: .utf8) else { throw CS3Error("\(method): the request is not text") }
+        let raw: String = try await withCheckedThrowingContinuation { continuation in
+            let once = CS3Once()
+            engine.send(body) { response in
+                if once.claim() { continuation.resume(returning: response) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+                if once.claim() {
+                    continuation.resume(throwing: CS3Error("\(method): no answer in \(Int(timeout)) s"))
+                }
+            }
+        }
+        guard let object = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] else {
+            throw CS3Error("\(method): not JSON: \(raw.prefix(200))")
+        }
+        if let error = object["error"] as? [String: Any] {
+            let type = (error["type"] as? String) ?? "Error"
+            let message = (error["message"] as? String) ?? ""
+            throw CS3Error("\(type): \(message)", type: type)
+        }
+        if let result = object["result"] as? [String: Any] { return result }
+        return ["value": object["result"] ?? NSNull()]
+    }
+
+    /// The name conversion progress shows for a plugin file.
+    func noteFile(_ path: String, name: String) {
+        fileNames[path] = name
+    }
+
+    // MARK: - Events
+
+    private func handleEvent(_ raw: String) {
+        guard let event = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] else {
+            log("event: \(raw.prefix(200))")
+            return
+        }
+        let kind = event["event"] as? String
+        if kind == "convertProgress" {
+            converting(event)
+            return
+        }
+        if web?.handleEvent(event) == true {
+            log("web: \(event["op"] ?? "solve") \(String(describing: event["url"] ?? "").prefix(140))")
+            return
+        }
+        log("event: \(raw.prefix(300))")
+    }
+
+    /// The engine's report on a plugin's conversion (DEX to Java classes): the overlay and,
+    /// every 10 s, the log.
+    private func converting(_ event: [String: Any]) {
+        let done = (event["done"] as? NSNumber)?.intValue ?? 0
+        let total = (event["total"] as? NSNumber)?.intValue ?? 0
+        let seconds = ((event["ms"] as? NSNumber)?.doubleValue ?? 0) / 1000
+        let stage = event["stage"] as? String ?? ""
+        let path = event["file"] as? String ?? ""
+        let name = fileNames[path] ?? URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+        if stage == "done" {
+            activity = nil
+            log(String(format: "%@: converted %ld classes in %.1f s", name, total, seconds))
+            return
+        }
+        if stage == "read" { lastProgressLog = 0 }
+        let started = Date().addingTimeInterval(-seconds)
+        activity = Activity(
+            title: L10n.format("cs3_converting_title", fallback: "Preparing %@ for Apple TV", name),
+            detail: L10n.format(
+                "cs3_converting_detail",
+                fallback: "Converting %ld of %ld parts. This happens once for each version of the plugin.",
+                done, total
+            ),
+            progress: total > 0 ? Double(done) / Double(total) : nil,
+            startedAt: started
+        )
+        if stage == "read" || seconds - lastProgressLog >= 10 {
+            lastProgressLog = seconds
+            log("\(name): converting, \(done) / \(total) classes after \(Int(seconds)) s")
+        }
+    }
+
+    // MARK: - Memory
+
+    /// Before playback: the plugins are unloaded and the VM gives back what it can. The
+    /// converted plugins stay, so the next search loads them in a moment.
+    func releaseMemoryForPlayback() {
+        guard engineRunning else { return }
+        releaseMemory(reason: "playback")
+    }
+
+    func releaseMemory(reason: String) {
+        guard engineRunning else { return }
+        Task { @MainActor in
+            let count = await CS3Plugins.shared.unloadAll()
+            self.engine?.collectGarbage()
+            self.log("memory: released for \(reason) (\(count) plugin\(count == 1 ? "" : "s") unloaded, \(CS3MemoryUsedMB()) MB used)")
+        }
+    }
+
+    // MARK: - Log
+
+    func log(_ line: String) {
+        CS3Log.shared.add(line)
+    }
+
+    /// The runtime's state as a line, for Settings and the setup page.
+    var statusText: String {
+        switch installState {
+        case .missing:
+            return L10n.string("cs3_runtime_state_missing", fallback: "Not downloaded")
+        case .downloading(let received, let total):
+            let percent = total > 0 ? Int(Double(received) / Double(total) * 100) : 0
+            return L10n.format("cs3_runtime_state_downloading", fallback: "Downloading… %ld %%", percent)
+        case .unpacking:
+            return L10n.string("cs3_runtime_state_unpacking", fallback: "Installing…")
+        case .ready:
+            return engineRunning
+                ? L10n.format("cs3_runtime_state_running", fallback: "Ready · running, %ld MB used by Nuvio", CS3MemoryUsedMB())
+                : L10n.string("cs3_runtime_state_ready", fallback: "Ready")
+        case .failed(let message):
+            return "✕ " + message
+        }
+    }
+}
+
+// MARK: - Errors, log
+
+struct CS3Error: LocalizedError, Equatable {
+    let message: String
+    /// The engine's error type (a Java exception's name), when it gave one.
+    var type: String?
+
+    init(_ message: String, type: String? = nil) {
+        self.message = message
+        self.type = type
+    }
+
+    var errorDescription: String? { message }
+}
+
+/// True for the first caller only (an engine call's answer or its timeout).
+final class CS3Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+
+    func claim() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if done { return false }
+        done = true
+        return true
+    }
+}
+
+/// What CS3Bridge did (the runtime, the engine, the browser, the plugins), for Settings and
+/// the setup page on a computer (`/cs3`). Lines about one plugin also go to its own log.
+final class CS3Log: @unchecked Sendable {
+    static let shared = CS3Log()
+    private static let limit = 2_000
+
+    private let lock = NSLock()
+    private var lines: [String] = []
+    private let formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter
+    }()
+
+    func add(_ line: String, scraperID: String? = nil, level: PluginLogLevel = .info) {
+        lock.lock()
+        lines.append("\(formatter.string(from: Date())) \(line)")
+        if lines.count > Self.limit { lines.removeFirst(lines.count - Self.limit) }
+        lock.unlock()
+        if let scraperID { PluginLogStore.shared.append(scraperID, level: level, message: line) }
+    }
+
+    func recent(_ count: Int) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return Array(lines.suffix(count))
+    }
+
+    var text: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return lines.joined(separator: "\n")
+    }
+}
+
+// MARK: - Downloads
+
+/// A download to a file with its progress.
+final class CS3Download: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<URL, Error>?
+    private let destination: URL
+    private let progress: (@Sendable (Int64, Int64) -> Void)?
+    private var lastReport: Int64 = 0
+
+    private init(destination: URL, progress: (@Sendable (Int64, Int64) -> Void)?) {
+        self.destination = destination
+        self.progress = progress
+    }
+
+    static func file(
+        from url: URL,
+        to destination: URL,
+        timeout: TimeInterval = 60,
+        progress: (@Sendable (Int64, Int64) -> Void)? = nil
+    ) async throws -> URL {
+        let delegate = CS3Download(destination: destination, progress: progress)
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        var request = URLRequest(url: url)
+        request.setValue(PluginRuntime.userAgent, forHTTPHeaderField: "User-Agent")
+        return try await withCheckedThrowingContinuation { continuation in
+            delegate.lock.lock()
+            delegate.continuation = continuation
+            delegate.lock.unlock()
+            session.downloadTask(with: request).resume()
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        guard let progress else { return }
+        if totalBytesWritten - lastReport >= 512 * 1024 || totalBytesWritten == totalBytesExpectedToWrite {
+            lastReport = totalBytesWritten
+            progress(totalBytesWritten, totalBytesExpectedToWrite)
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            finish(.failure(CS3Error("HTTP \(http.statusCode)")))
+            return
+        }
+        do {
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: location, to: destination)
+            finish(.success(destination))
+        } catch {
+            finish(.failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error { finish(.failure(error)) }
+    }
+
+    private func finish(_ result: Result<URL, Error>) {
+        lock.lock()
+        let waiting = continuation
+        continuation = nil
+        lock.unlock()
+        waiting?.resume(with: result)
+    }
+}
+
+/// Checks and unpacks a downloaded runtime: `cs3-runtime/java` (the Java home) and
+/// `cs3-runtime/engine` (the engine's jars).
+enum CS3RuntimeInstaller {
+    static func install(zip: URL, into target: URL, root: URL, sha256: String, size: Int64) throws {
+        let files = FileManager.default
+        defer { try? files.removeItem(at: zip) }
+        let data = try Data(contentsOf: zip, options: .mappedIfSafe)
+        if size > 0, Int64(data.count) != size {
+            throw CS3Error("The download has \(data.count) bytes instead of \(size).")
+        }
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        guard digest == sha256.lowercased() else {
+            throw CS3Error("The download is damaged (its checksum doesn't match).")
+        }
+        let unpacked = root.appendingPathComponent("unpack-\(UUID().uuidString)", isDirectory: true)
+        defer { try? files.removeItem(at: unpacked) }
+        try CS3Zip.extract(data, to: unpacked)
+        let content = unpacked.appendingPathComponent("cs3-runtime", isDirectory: true)
+        guard files.fileExists(atPath: content.appendingPathComponent("java/lib/modules").path) else {
+            throw CS3Error("The download holds no Java runtime.")
+        }
+        try? files.removeItem(at: target)
+        try files.moveItem(at: content, to: target)
+        let marker: [String: Any] = ["tag": CS3Runtime.Release.tag, "installed": Date().timeIntervalSince1970]
+        try JSONSerialization.data(withJSONObject: marker).write(to: target.appendingPathComponent("installed.json"))
+        // Older runtimes go.
+        for name in (try? files.contentsOfDirectory(atPath: root.path)) ?? []
+            where name.hasPrefix("runtime-") && name != target.lastPathComponent {
+            try? files.removeItem(at: root.appendingPathComponent(name))
+        }
+    }
+}
