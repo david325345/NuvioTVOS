@@ -1,0 +1,4 @@
+# The extensions the engine workflow converts as a check, in a heap the size of the Apple TV's:
+# the biggest of the scan (StreamPlay has the two methods 03-big-methods.patch leaves out).
+StreamPlay https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/builds/StreamPlay.cs3
+CineStream https://raw.githubusercontent.com/SaurabhKaperwan/CSX/builds/CineStream.cs3

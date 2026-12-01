@@ -75,12 +75,14 @@ jobs:
           set -euo pipefail
           check="$RUNNER_TEMP/check"
           mkdir -p "$check/plugins"
-          for name in StreamPlay CineStream; do
-            url=$(python3 -c 'import json, sys; print([t["url"] for t in json.load(open("app/Sources/Tests.json")) if t["name"] == sys.argv[1]][0])' "$name")
+          names=()
+          while read -r name url; do
+            [ -z "$name" ] || [ "${name:0:1}" = "#" ] && continue
             curl -sfL -o "$check/plugins/$name.cs3" "$url"
-          done
+            names+=("$name")
+          done < engine/check-plugins.txt
           javac -d "$check/tool" -cp "out/engine/*" engine/tools/Convert.java
-          for name in StreamPlay CineStream; do
+          for name in "${names[@]}"; do
             java -Xmx512m -cp "$check/tool:out/engine/*" Convert "$check/plugins/$name.cs3" "$check/cache" 2> "$check/$name.err" \
               | tee -a "$check/notes.txt" || { tail -20 "$check/$name.err"; exit 1; }
           done
