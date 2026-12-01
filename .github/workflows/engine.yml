@@ -36,6 +36,7 @@ jobs:
           # The engine, CloudStream's library it builds against (m2), and SkyStream's own jars to compare with.
           git sparse-checkout set --no-cone /packages/cs3_engine/engine/ /packages/cs3_engine/m2/ /packages/cs3_engine/assets/engine/
           git -c advice.detachedHead=false checkout -q FETCH_HEAD
+          # In order: each builds on the ones before (their names start with their number).
           for patch in "$GITHUB_WORKSPACE"/engine/patches/*.patch; do
             echo "applying $(basename "$patch")"
             git apply "$patch"

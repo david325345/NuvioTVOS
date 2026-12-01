@@ -49,9 +49,9 @@ What tvOS needs beyond iOS:
 
 | Patch | What |
 |---|---|
-| `cs3-compose-stable.patch` | Extensions built with the Compose compiler (Phisher's, among others) read `$stable`, Compose's stability mask, from CloudStream's classes too, which the engine's don't have: `NoSuchFieldError` as they load. The DEX converter reads it as 0; only Compose's runtime uses it. |
-| `cs3-convert-progress.patch` | The converter reports how far it is (`convertProgress` events: classes done of all), for the app to show: on an Apple TV a big extension's first conversion takes minutes. |
-| `cs3-big-methods.patch` | A method the converter can't convert (out of memory, too deep, over the JVM's 64 KB, or over 12 000 statements, which isn't tried) throws when called instead of losing its class: StreamPlay lost `StreamPlayExtractor`, a quarter of its code, to two methods of 16 000 and 17 000 statements. Big methods convert one at a time; loadPlugin's notes list the stubbed ones. |
+| `01-compose-stable.patch` | Extensions built with the Compose compiler (Phisher's, among others) read `$stable`, Compose's stability mask, from CloudStream's classes too, which the engine's don't have: `NoSuchFieldError` as they load. The DEX converter reads it as 0; only Compose's runtime uses it. |
+| `02-convert-progress.patch` | The converter reports how far it is (`convertProgress` events: classes done of all), for the app to show: on an Apple TV a big extension's first conversion takes minutes. |
+| `03-big-methods.patch` | A method the converter can't convert (out of memory, too deep, over the JVM's 64 KB, or over 12 000 statements, which isn't tried) throws when called instead of losing its class: StreamPlay lost `StreamPlayExtractor`, a quarter of its code, to two methods of 16 000 and 17 000 statements. Big methods convert one at a time; loadPlugin's notes list the stubbed ones. |
 
 ## The browser
 
