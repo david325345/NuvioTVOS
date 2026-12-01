@@ -11,14 +11,15 @@ name: CS3Bridge runtime for Nuvio
 #   (vm/patches/cs3-java-home.patch).
 #
 # The run's notices give the xcframework's SwiftPM checksum and the runtime's SHA-256 and
-# size, which Nuvio's sources pin. A release keeps its files: a new build gets a new tag.
+# size, which Nuvio's sources pin. A release keeps its files: a new build gets a new tag
+# (RUNTIME_TAG below; changing it and pushing runs this).
 on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag (a new one for each build Nuvio should use)"
-        required: true
-        default: cs3-runtime-r1
+  push:
+    branches: [cs3bridge]
+    paths: [".github/workflows/nuvio-runtime.yml"]
+
+env:
+  RUNTIME_TAG: cs3-runtime-r1
 
 permissions:
   contents: write
@@ -80,7 +81,7 @@ jobs:
         run: |
           set -euo pipefail
           cat > runtime/cs3-runtime/runtime.json <<EOF
-          {"tag": "${{ inputs.tag }}", "vmRun": $VM_RUN, "engineRun": $ENGINE_RUN}
+          {"tag": "${{ env.RUNTIME_TAG }}", "vmRun": $VM_RUN, "engineRun": $ENGINE_RUN}
           EOF
           # Plain ZIP (stored and deflated entries, no ZIP64): Nuvio unpacks it itself.
           (cd runtime && zip -qr -X ../out/cs3-runtime.zip cs3-runtime)
@@ -92,7 +93,7 @@ jobs:
           echo "::notice::cs3-runtime.zip $size bytes · $files entries · sha256 $sha"
           du -sh runtime/cs3-runtime/java runtime/cs3-runtime/engine
 
-      - name: Release ${{ inputs.tag }}
+      - name: Release ${{ env.RUNTIME_TAG }}
         env:
           GH_TOKEN: ${{ github.token }}
           CHECKSUM: ${{ steps.vm.outputs.checksum }}
@@ -100,7 +101,7 @@ jobs:
           SIZE: ${{ steps.runtime.outputs.size }}
         run: |
           set -euo pipefail
-          tag="${{ inputs.tag }}"
+          tag="${{ env.RUNTIME_TAG }}"
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
           notes="CS3Bridge for Nuvio (CloudStream plugins on Apple TV): the OpenJDK Zero VM for tvOS (VM run $VM_RUN) and the runtime Nuvio downloads (class library and engine, engine run $ENGINE_RUN).
 
