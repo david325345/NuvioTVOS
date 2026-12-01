@@ -22,7 +22,7 @@ let package = Package(
         .binaryTarget(
             name: "OpenJDKRuntime",
             url: "https://github.com/david325345/NuvioTVOS/releases/download/cs3-runtime-r1/OpenJDKRuntime.xcframework.zip",
-            checksum: "CHECKSUM_PENDING"
+            checksum: "21b6e138c93462967f143d929ec4dc2a15d4dcaaee9119a343220d336d581093"
         ),
     ]
 )

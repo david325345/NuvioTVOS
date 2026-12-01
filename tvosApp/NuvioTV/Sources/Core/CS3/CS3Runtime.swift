@@ -20,8 +20,8 @@ final class CS3Runtime: ObservableObject {
     enum Release {
         static let tag = "cs3-runtime-r1"
         static let url = URL(string: "https://github.com/david325345/NuvioTVOS/releases/download/cs3-runtime-r1/cs3-runtime.zip")!
-        static let sha256 = "SHA256_PENDING"
-        static let size: Int64 = 0
+        static let sha256 = "a36c9ed880d0389fd0957dc2c2ce3a25d64d6c2fa889d3373f2b236ff1b39e31"
+        static let size: Int64 = 35_550_729
     }
 
     enum InstallState: Equatable {
