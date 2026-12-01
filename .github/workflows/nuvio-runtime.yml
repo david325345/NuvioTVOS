@@ -1,0 +1,122 @@
+name: CS3Bridge runtime for Nuvio
+
+# What Nuvio needs from CS3Bridge, as a release of this fork:
+#
+# - OpenJDKRuntime.xcframework.zip: the VM's code only (the "OpenJDK Zero for tvOS" build
+#   without its Java class library), for Vendor/OpenJDKRuntime/Package.swift in Nuvio. It
+#   has to ship in the app: tvOS runs no native code an app downloads.
+# - cs3-runtime.zip: java/ (the Java class library, the VM's Java home) and engine/ (the
+#   engine's jars, "CS3Bridge engine"), which Nuvio downloads only when someone turns
+#   CloudStream plugins on. The VM finds the class library through CS3_JAVA_HOME
+#   (vm/patches/cs3-java-home.patch).
+#
+# The run's notices give the xcframework's SwiftPM checksum and the runtime's SHA-256 and
+# size, which Nuvio's sources pin. A release keeps its files: a new build gets a new tag.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (a new one for each build Nuvio should use)"
+        required: true
+        default: cs3-runtime-r1
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: The VM and the engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          vm_run=$(gh run list -R "$R" --workflow vm.yml --branch cs3bridge --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          engine_run=$(gh run list -R "$R" --workflow engine.yml --branch cs3bridge --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          [ -n "$vm_run" ] && [ -n "$engine_run" ] || { echo "::error::no VM or engine build"; exit 1; }
+          mkdir -p dl
+          for id in $(gh api "repos/$R/actions/runs/$vm_run/artifacts" \
+              --jq '.artifacts[] | select(.name | startswith("OpenJDKRuntime")) | .id'); do
+            gh api "repos/$R/actions/artifacts/$id/zip" > "dl/$id.zip"
+            ditto -x -k "dl/$id.zip" "dl/$id"
+          done
+          zip=$(find dl -name OpenJDKRuntime-tvos.xcframework.zip | head -1)
+          [ -n "$zip" ] || { echo "::error::no OpenJDKRuntime-tvos.xcframework.zip in run $vm_run"; exit 1; }
+          mkdir -p vm && ditto -x -k "$zip" vm
+          id=$(gh api "repos/$R/actions/runs/$engine_run/artifacts" --jq '.artifacts[] | select(.name == "cs3-engine") | .id' | head -1)
+          gh api "repos/$R/actions/artifacts/$id/zip" > dl/engine.zip
+          mkdir -p runtime/cs3-runtime/engine && ditto -x -k dl/engine.zip runtime/cs3-runtime/engine
+          echo "VM_RUN=$vm_run" >> "$GITHUB_ENV"
+          echo "ENGINE_RUN=$engine_run" >> "$GITHUB_ENV"
+          echo "::notice::VM from run $vm_run, engine from run $engine_run ($(ls runtime/cs3-runtime/engine | wc -l | tr -d ' ') jars)"
+
+      - name: OpenJDKRuntime.xcframework.zip (the VM's code)
+        id: vm
+        run: |
+          set -euo pipefail
+          device=vm/OpenJDKRuntime.xcframework/tvos-arm64/OpenJDKRuntime.framework
+          [ -f "$device/lib/lib/modules" ] || { echo "::error::no class library in $device/lib"; ls -R "$device" | head -40; exit 1; }
+          # The device slice's class library becomes the runtime's Java home.
+          ditto "$device/lib" runtime/cs3-runtime/java
+          for framework in vm/OpenJDKRuntime.xcframework/*/OpenJDKRuntime.framework; do
+            rm -rf "$framework/lib"
+            codesign --force --sign - --timestamp=none "$framework"
+            echo "$framework: $(du -sh "$framework" | cut -f1)"
+          done
+          mkdir -p out
+          (cd vm && ditto -c -k --sequesterRsrc --keepParent OpenJDKRuntime.xcframework ../out/OpenJDKRuntime.xcframework.zip)
+          checksum=$(swift package compute-checksum out/OpenJDKRuntime.xcframework.zip)
+          echo "checksum=$checksum" >> "$GITHUB_OUTPUT"
+          echo "::notice::OpenJDKRuntime.xcframework.zip $(du -h out/OpenJDKRuntime.xcframework.zip | cut -f1) · checksum $checksum"
+
+      - name: cs3-runtime.zip (class library and engine)
+        id: runtime
+        run: |
+          set -euo pipefail
+          cat > runtime/cs3-runtime/runtime.json <<EOF
+          {"tag": "${{ inputs.tag }}", "vmRun": $VM_RUN, "engineRun": $ENGINE_RUN}
+          EOF
+          # Plain ZIP (stored and deflated entries, no ZIP64): Nuvio unpacks it itself.
+          (cd runtime && zip -qr -X ../out/cs3-runtime.zip cs3-runtime)
+          sha=$(shasum -a 256 out/cs3-runtime.zip | cut -d' ' -f1)
+          size=$(stat -f %z out/cs3-runtime.zip)
+          files=$(unzip -Z1 out/cs3-runtime.zip | wc -l | tr -d ' ')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+          echo "::notice::cs3-runtime.zip $size bytes · $files entries · sha256 $sha"
+          du -sh runtime/cs3-runtime/java runtime/cs3-runtime/engine
+
+      - name: Release ${{ inputs.tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKSUM: ${{ steps.vm.outputs.checksum }}
+          SHA: ${{ steps.runtime.outputs.sha }}
+          SIZE: ${{ steps.runtime.outputs.size }}
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.tag }}"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
+          notes="CS3Bridge for Nuvio (CloudStream plugins on Apple TV): the OpenJDK Zero VM for tvOS (VM run $VM_RUN) and the runtime Nuvio downloads (class library and engine, engine run $ENGINE_RUN).
+
+          Vendor/OpenJDKRuntime/Package.swift:
+          url: $base/OpenJDKRuntime.xcframework.zip
+          checksum: $CHECKSUM
+
+          CS3Runtime (Nuvio):
+          url: $base/cs3-runtime.zip
+          sha256: $SHA
+          size: $SIZE"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::release $tag exists: pick a new tag (Nuvio pins the files of a release)"
+            exit 1
+          fi
+          gh release create "$tag" out/OpenJDKRuntime.xcframework.zip out/cs3-runtime.zip \
+            --title "CS3Bridge runtime for Nuvio ($tag)" --notes "$notes" --target "$GITHUB_SHA" \
+            --latest=false -R "$GITHUB_REPOSITORY"
+          echo "::notice::$base · checksum $CHECKSUM · runtime sha256 $SHA · size $SIZE"

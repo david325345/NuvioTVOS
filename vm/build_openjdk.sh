@@ -71,6 +71,9 @@ if [ ! -d mobile/.git ]; then
   git -C mobile apply "$HERE/patches/cs3-ios-zero-rw-code-cache.patch"
   # Ours: what tvOS forbids (child processes, the task's exception ports).
   git -C mobile apply "$HERE/patches/cs3-tvos.patch"
+  # Ours: CS3_JAVA_HOME, a Java home outside the app bundle (an app that downloads the
+  # class library when it is needed, as Nuvio does).
+  git -C mobile apply "$HERE/patches/cs3-java-home.patch"
   curl -sfL -o mobile/src/hotspot/os/bsd/symbol_keeper.cpp \
     "https://raw.githubusercontent.com/openjdk-mobile/ios-tools/$IOS_TOOLS_COMMIT/openjdk-ext/src/hotspot/symbol_keeper.cpp"
 fi
