@@ -1,0 +1,85 @@
+name: CS3Bridge bulk test
+
+# Every extension of the scan (bulk/plugins.json) through the engine of the last successful
+# "CS3Bridge engine" run, on a desktop JVM, in 16 jobs at once (bulk/run.py). The last job joins
+# them into results.csv and a summary (bulk/table.py). No browser: what asks for one says so.
+on:
+  push:
+    branches: [cs3bridge]
+    paths: ["bulk/**", ".github/workflows/bulk.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: The engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow engine.yml --branch cs3bridge --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          [ -n "$run" ] || { echo "::error::no successful engine build yet"; exit 1; }
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.name == "cs3-engine") | .id' | head -1)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/engine.zip"
+          mkdir -p engine
+          unzip -q "$RUNNER_TEMP/engine.zip" -d engine
+          echo "engine from run $run: $(ls engine | wc -l) jars"
+
+      - name: The extensions
+        run: |
+          mkdir -p out
+          python3 bulk/run.py engine bulk/plugins.json "out/results-${{ matrix.shard }}.jsonl" \
+            --shard ${{ matrix.shard }} --shards 16
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bulk-${{ matrix.shard }}
+          path: out/
+          retention-days: 14
+
+  table:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bulk-*
+          merge-multiple: true
+          path: out
+
+      - name: The table
+        run: |
+          set -euo pipefail
+          python3 bulk/table.py out results.csv > summary.md 2> rows.txt
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          cat summary.md
+          cat rows.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bulk-results
+          path: |
+            results.csv
+            summary.md
+          retention-days: 30

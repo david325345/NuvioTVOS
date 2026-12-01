@@ -20,7 +20,12 @@ stand-ins, and a JSON protocol between the app and the engine. CS3Bridge brings 
    → loadLinks in 6.5 s on an Apple TV; of the 29, 13 gave links on the first run. The workflow
    builds the IPA; it runs the app in the tvOS simulator too when the commit message says
    `[sim]`.
-4. Nuvio: later.
+4. **The bulk test** (`bulk/`, workflow `CS3Bridge bulk test`): every extension of the scan
+   (`bulk/plugins.json`, 718) through the same engine on a desktop JVM, 16 jobs at once: each
+   goes loadPlugin → the first title of its main page (or a search) → load → loadLinks. No
+   browser there: an extension that asks for one says so. Out comes `results.csv`, with a
+   verdict per extension (works, bridge, needs a browser, timeout, site or extension).
+5. Nuvio: later.
 
 ## The VM
 
