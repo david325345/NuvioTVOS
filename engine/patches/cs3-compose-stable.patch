@@ -1,0 +1,42 @@
+diff --git a/packages/cs3_engine/engine/engine-jvm/src/main/kotlin/dev/akash/cs3engine/jvm/Dex2Jar.kt b/packages/cs3_engine/engine/engine-jvm/src/main/kotlin/dev/akash/cs3engine/jvm/Dex2Jar.kt
+index 148d7f4..65d35b1 100644
+--- a/packages/cs3_engine/engine/engine-jvm/src/main/kotlin/dev/akash/cs3engine/jvm/Dex2Jar.kt
++++ b/packages/cs3_engine/engine/engine-jvm/src/main/kotlin/dev/akash/cs3engine/jvm/Dex2Jar.kt
+@@ -52,9 +52,10 @@ import java.util.zip.ZipOutputStream
+ internal object Dex2Jar {
+     /**
+      * Bump when conversion settings or the cache layout change, so stale entries are not reused. 5: exits
+-     * and class probes redirected; version 4's entries are carried over (carryOver).
++     * and class probes redirected; version 4's entries are carried over (carryOver). 6: Compose's `$stable`
++     * read as 0 (redirected); version 5's entries are carried over.
+      */
+-    internal const val CACHE_VERSION = 5
++    internal const val CACHE_VERSION = 6
+ 
+     /** Entries no load has used for this long are deleted: plugins get updated and removed. */
+     private const val UNUSED_DAYS = 60L
+@@ -433,13 +434,23 @@ internal object Dex2Jar {
+         }
+     }
+ 
+-    /** [next], with each of [REDIRECTS] sent to its stand-in on its way. */
++    /** [next], with each of [REDIRECTS] sent to its stand-in on its way, and Compose's `$stable` read as 0. */
+     private fun redirected(next: MethodVisitor?): MethodVisitor = object : MethodVisitor(Opcodes.ASM9, next) {
+         override fun visitMethodInsn(opcode: Int, owner: String?, name: String?, descriptor: String?, isInterface: Boolean) {
+             val target = REDIRECTS["$owner.$name$descriptor"]
+             if (target == null) super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+             else super.visitMethodInsn(Opcodes.INVOKESTATIC, target.first, target.second, target.third, false)
+         }
++
++        // The Compose compiler gives each class a `$stable` field, its stability mask, and a class whose base
++        // class comes from elsewhere reads the base's in its static initializer: extensions built with it
++        // (Phisher's, among others) read CloudStream's Plugin's, MainAPI's and the like, which the engine's
++        // classes don't have (NoSuchFieldError). Only Compose's runtime uses the mask, to skip recomposing; 0
++        // ("stable") serves for any class, the extension's own included. The stack is as it was: one int.
++        override fun visitFieldInsn(opcode: Int, owner: String?, name: String?, descriptor: String?) {
++            if (opcode == Opcodes.GETSTATIC && name == "\$stable" && descriptor == "I") super.visitInsn(Opcodes.ICONST_0)
++            else super.visitFieldInsn(opcode, owner, name, descriptor)
++        }
+     }
+ 
+     /** [bytes], a class, with its calls redirected ([REDIRECTS]); its frames are kept as they are. */

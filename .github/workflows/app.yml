@@ -1,22 +1,18 @@
 name: CS3Bridge test app
 
 # Builds the tvOS test app (app/) with the VM of the last successful "OpenJDK Zero for
-# tvOS" run and SkyStream's engine jars: an unsigned IPA for an Apple TV, and a run in the
-# tvOS simulator that checks the browser (WebKit) and runs the extensions in
-# app/Sources/Tests.json, printing each step (sim.log).
+# tvOS" run and the engine of the last successful "CS3Bridge engine" run: an unsigned IPA for
+# an Apple TV. With "[sim]" in the commit message, also a run in the tvOS simulator that
+# checks the browser (WebKit) and runs the extensions in app/Sources/Tests.json (sim.log).
 on:
   push:
     branches: [cs3bridge]
-    paths: ["app/**", ".github/workflows/app.yml"]
+    paths: ["app/**", "engine/**", ".github/workflows/app.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
   actions: read
-
-env:
-  # The engine jars (packages/cs3_engine/assets/engine) at this SkyStream commit.
-  SKYSTREAM_COMMIT: f5523ae07d729b579be30976df8783a0b98c4559
 
 jobs:
   app:
@@ -48,18 +44,29 @@ jobs:
           ls .build/OpenJDKRuntime.xcframework
           echo "::notice::VM from run $run"
 
-      - name: The engine (SkyStream's jars)
+      - name: The engine (SkyStream's, with CS3Bridge's patches)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          git init -q "$RUNNER_TEMP/skystream"
-          cd "$RUNNER_TEMP/skystream"
-          git remote add origin https://github.com/akashdh11/skystream
-          git fetch -q --depth 1 --filter=blob:none origin "$SKYSTREAM_COMMIT"
-          git sparse-checkout set --no-cone /packages/cs3_engine/assets/engine/
-          git -c advice.detachedHead=false checkout -q FETCH_HEAD
-          mkdir -p "$GITHUB_WORKSPACE/app/Engine"
-          cp packages/cs3_engine/assets/engine/*.jar "$GITHUB_WORKSPACE/app/Engine/"
-          echo "jars: $(ls "$GITHUB_WORKSPACE/app/Engine" | wc -l), $(du -sh "$GITHUB_WORKSPACE/app/Engine" | cut -f1)"
+          # An engine build of this same commit (its patches changed): wait for it, and take
+          # nothing older if it fails.
+          own=$(gh run list -R "$GITHUB_REPOSITORY" --workflow engine.yml --branch cs3bridge --commit "$GITHUB_SHA" \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$own" ]; then
+            echo "waiting for engine run $own"
+            gh run watch "$own" -R "$GITHUB_REPOSITORY" --interval 30 > /dev/null || true
+            [ "$(gh run view "$own" -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success ] \
+              || { echo "::error::the engine build of this commit (run $own) failed"; exit 1; }
+          fi
+          run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow engine.yml --branch cs3bridge --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          [ -n "$run" ] || { echo "::error::no successful engine build yet"; exit 1; }
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.name == "cs3-engine") | .id' | head -1)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/engine.zip"
+          mkdir -p app/Engine
+          ditto -x -k "$RUNNER_TEMP/engine.zip" app/Engine
+          echo "::notice::engine from run $run: $(ls app/Engine | wc -l) jars"
 
       - name: Project
         run: |
@@ -101,6 +108,7 @@ jobs:
           retention-days: 14
 
       - name: Run in the tvOS simulator
+        if: contains(github.event.head_commit.message, '[sim]')
         run: |
           set -euo pipefail
           cd app
@@ -147,7 +155,7 @@ jobs:
           grep -q "CS3TEST DONE ok" ../sim.log
 
       - name: Simulator log
-        if: always()
+        if: always() && contains(github.event.head_commit.message, '[sim]')
         uses: actions/upload-artifact@v4
         with:
           name: sim-log

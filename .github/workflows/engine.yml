@@ -1,0 +1,76 @@
+name: CS3Bridge engine
+
+# SkyStream's CloudStream engine (packages/cs3_engine/engine), built from source at the pinned
+# commit with CS3Bridge's patches (engine/patches): the jars the test app loads. On Linux: the
+# engine is plain JVM code.
+on:
+  push:
+    branches: [cs3bridge]
+    paths: ["engine/**", ".github/workflows/engine.yml"]
+
+permissions:
+  contents: read
+
+env:
+  SKYSTREAM_COMMIT: f5523ae07d729b579be30976df8783a0b98c4559
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: SkyStream's engine, patched
+        run: |
+          set -euo pipefail
+          git init -q sky
+          cd sky
+          git remote add origin https://github.com/akashdh11/skystream
+          git fetch -q --depth 1 --filter=blob:none origin "$SKYSTREAM_COMMIT"
+          # The engine, CloudStream's library it builds against (m2), and SkyStream's own jars to compare with.
+          git sparse-checkout set --no-cone /packages/cs3_engine/engine/ /packages/cs3_engine/m2/ /packages/cs3_engine/assets/engine/
+          git -c advice.detachedHead=false checkout -q FETCH_HEAD
+          for patch in "$GITHUB_WORKSPACE"/engine/patches/*.patch; do
+            echo "applying $(basename "$patch")"
+            git apply "$patch"
+          done
+
+      - name: Android SDK platform 36
+        run: |
+          set -euo pipefail
+          # framework-gen makes the engine's Android stand-ins from android.jar.
+          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" > /dev/null
+          fi
+          ls "$ANDROID_HOME/platforms"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ env.SKYSTREAM_COMMIT }}
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          cd sky/packages/cs3_engine/engine
+          ./gradlew --console=plain --no-daemon -q :engine-jvm:dist
+          out="$GITHUB_WORKSPACE/out/engine"
+          mkdir -p "$out"
+          cp engine-jvm/build/dist/lib/*.jar "$out/"
+          # The same jars as SkyStream's own build, by name: only their contents differ.
+          diff <(ls ../assets/engine) <(ls "$out") || { echo "::error::the jars differ from SkyStream's"; exit 1; }
+          echo "::notice::engine: $(ls "$out" | wc -l) jars, $(du -sh "$out" | cut -f1), patches: $(ls "$GITHUB_WORKSPACE"/engine/patches | tr '\n' ' ')"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cs3-engine
+          path: out/engine/*.jar
+          retention-days: 30

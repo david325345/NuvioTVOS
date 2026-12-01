@@ -27,6 +27,8 @@ targets:
         CFBundleVersion: "1"
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        # The log page on port 8080, for a computer on the same network.
+        NSLocalNetworkUsageDescription: Shows the test's log to a computer on your network.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.david325345.cs3bridgetest

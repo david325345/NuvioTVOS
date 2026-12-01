@@ -862,6 +862,11 @@ NSInteger CS3MemoryAvailableMB(void) {
   page.onCaptured = ^(NSString *captured, NSString *method) {
     if (done) return;
     seen++;
+    // What the page asked for, for the log: whether the request the extension waits for came at all.
+    if (seen <= 60 && self.log) {
+      self.log([NSString stringWithFormat:@"web: resolve %@ saw %@%@", host, method ? [method stringByAppendingString:@" "] : @"",
+                                         Short(captured, 200)]);
+    }
     [queue addObject:method ? @[ captured, method ] : @[ captured ]];
     pumpOnce();
     if (script == nil || scripting) return;

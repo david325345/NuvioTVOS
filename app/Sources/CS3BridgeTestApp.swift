@@ -3,7 +3,8 @@ import SwiftUI
 /// Starts the engine in the embedded JVM, checks the browser it gets on tvOS (WebKit), and runs
 /// CloudStream extensions through it (Tests.json): download → loadPlugin → search → load →
 /// loadLinks, one line per extension on the screen. Every step also goes to stdout (prefixed
-/// "CS3TEST"), so the simulator run in CI can read it.
+/// "CS3TEST"), so the simulator run in CI can read it, and to a page a computer on the same
+/// network can open (LogServer: the address is on the screen).
 @main
 struct CS3BridgeTestApp: App {
     @StateObject private var run = TestRun()
@@ -24,6 +25,10 @@ struct LogView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("CS3 Bridge Test")
                     .font(.system(size: 32, weight: .bold))
+                Text(run.address)
+                    .font(.system(size: 18, design: .monospaced))
+                    .foregroundColor(.cyan)
+                    .lineLimit(1)
                 Spacer()
                 Text(run.status)
                     .font(.system(size: 18, design: .monospaced))
@@ -31,9 +36,9 @@ struct LogView: View {
                     .lineLimit(1)
             }
             .padding(.bottom, 6)
-            ForEach(Array(run.screen.suffix(44).enumerated()), id: \.offset) { _, line in
+            ForEach(Array(run.screen.suffix(46).enumerated()), id: \.offset) { _, line in
                 Text(line)
-                    .font(.system(size: 16, design: .monospaced))
+                    .font(.system(size: 15, design: .monospaced))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .foregroundColor(line.hasPrefix("✗") ? Color(red: 1, green: 0.55, blue: 0.5) : .white)
@@ -85,6 +90,10 @@ struct PluginResult {
     var seconds = 0.0
     var memoryMB = 0
     var web: [String] = []
+    /// The DEX conversion's time, and whether the engine had it already.
+    var convertSeconds: Double?
+    var cached = false
+    var file: URL?
 }
 
 @MainActor
@@ -92,12 +101,18 @@ final class TestRun: ObservableObject {
     /// What the screen shows: the checks, then one line per extension.
     @Published var screen: [String] = []
     @Published var status = "starting"
+    /// Where a computer on the same network finds the log.
+    @Published var address = ""
 
     private var engine: CS3Engine?
     private var web: CS3WebHost?
     private var nextId = 0
     private var started = false
+    private var finished = false
     private let clock = ContinuousClock()
+    private var server: LogServer?
+    /// One row per extension, for /results.json.
+    private var rows: [[String: Any]] = []
 
     /// Also kept in Library/Caches/cs3-test.log, and in the system log (NSLog): stdout reaches CI
     /// only while simctl stays attached.
@@ -128,6 +143,7 @@ final class TestRun: ObservableObject {
         guard !started else { return }
         started = true
         try? FileManager.default.removeItem(at: logFile)
+        startServer()
         let begin = clock.now
         do {
             let verdict = try await everything()
@@ -137,6 +153,7 @@ final class TestRun: ObservableObject {
             log("DONE failed: \(error)")
         }
         status = "done"
+        finished = true
         if ProcessInfo.processInfo.environment["CS3_EXIT_WHEN_DONE"] == "1" {
             exit(0)
         }
@@ -146,6 +163,8 @@ final class TestRun: ObservableObject {
     private func everything() async throws -> String {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let dataDir = caches.appendingPathComponent("cs3", isDirectory: true)
+        // From scratch each run: the downloads and the engine's conversions, so the times are first times.
+        try? FileManager.default.removeItem(at: dataDir)
         guard let engineDir = Bundle.main.resourceURL?.appendingPathComponent("Engine").path else {
             throw EngineError(description: "no Engine folder in the app")
         }
@@ -182,6 +201,24 @@ final class TestRun: ObservableObject {
             results.append(result)
             show(line(for: result))
             report(result)
+        }
+
+        // The engine keeps its conversions: a second load of the slow ones shows what a later start costs.
+        let slow = results.filter { ($0.convertSeconds ?? 0) >= 10 && $0.file != nil }
+        if !slow.isEmpty { screen.append("") }
+        for result in slow {
+            guard let file = result.file else { continue }
+            status = "again: \(result.test.name)"
+            let start = clock.now
+            do {
+                let again = try await call("loadPlugin", ["path": file.path, "url": result.test.url], timeout: 300)
+                let cached = (again["notes"] as? [String: Any])?["cached"] as? Bool ?? false
+                show(String(format: "↻ %@ loaded again in %.1f s%@ (converted first in %.1f s)", result.test.name,
+                            elapsed(start), cached ? ", from the engine's cache" : "", result.convertSeconds ?? 0))
+                _ = try? await call("unloadPlugin", ["path": file.path], timeout: 30)
+            } catch {
+                show("✗ \(result.test.name) loaded again: \(shortProblem("\(error)"))")
+            }
         }
 
         screen.append("")
@@ -226,11 +263,15 @@ final class TestRun: ObservableObject {
             step("download")
             let file = try await download(test.url, into: dataDir)
             pluginFile = file
+            result.file = file
 
             step("loadPlugin")
-            let loaded = try await call("loadPlugin", ["path": file.path, "url": test.url], timeout: 120)
+            // Converting a big extension's DEX takes the interpreter a while the first time.
+            let loaded = try await call("loadPlugin", ["path": file.path, "url": test.url], timeout: 300)
             log("\(test.name): loadPlugin \(compact(loaded))")
             if let notes = loaded["notes"] as? [String: Any] {
+                if let ms = notes["convertMs"] as? Double { result.convertSeconds = ms / 1000 }
+                result.cached = notes["cached"] as? Bool ?? false
                 let failed = notes["failedMethods"] as? Int ?? 0
                 if failed > 0 || notes["incomplete"] as? Bool == true || notes["outOfMemory"] as? Bool == true {
                     result.web.append("conversion: \(failed) methods failed\(notes["outOfMemory"] as? Bool == true ? ", out of memory" : "")")
@@ -316,6 +357,7 @@ final class TestRun: ObservableObject {
             parts.append("\(result.stage): \(result.category ?? "error")")
         }
         parts.append(String(format: "%.1f s", result.seconds))
+        if let convert = result.convertSeconds, convert >= 3 { parts.append(String(format: "converted in %.1f s", convert)) }
         if !result.web.isEmpty { parts.append("web: " + webSummary(result.web)) }
         if !result.ok, let problem = result.problem { parts.append(shortProblem(problem)) }
         return parts.joined(separator: " · ")
@@ -329,6 +371,65 @@ final class TestRun: ObservableObject {
             result.web.joined(separator: " / "), String((result.problem ?? "").prefix(300)).replacingOccurrences(of: "\n", with: " "),
         ]
         log("RESULT|" + fields.joined(separator: "|"))
+        var row: [String: Any] = [
+            "name": result.test.name, "group": result.test.group, "ok": result.ok, "stage": result.stage,
+            "results": result.results, "links": result.links, "subtitles": result.subtitles,
+            "seconds": (result.seconds * 10).rounded() / 10, "memoryMB": result.memoryMB, "web": result.web,
+        ]
+        if let category = result.category { row["category"] = category }
+        if let problem = result.problem { row["problem"] = String(problem.prefix(2000)) }
+        if let convert = result.convertSeconds { row["convertSeconds"] = (convert * 10).rounded() / 10 }
+        rows.append(row)
+    }
+
+    // MARK: - The page for a computer
+
+    private func startServer() {
+        let server = LogServer { [weak self] path in
+            MainActor.assumeIsolated { self?.page(path) }
+        }
+        do {
+            try server.start(port: 8080)
+            self.server = server
+            if let ip = LogServer.localAddress() {
+                address = "log: http://\(ip):8080"
+                log("the log page: http://\(ip):8080")
+            } else {
+                address = "log: no network address"
+            }
+        } catch {
+            address = "log page: \(error.localizedDescription)"
+        }
+    }
+
+    /// The answer for a path of the log page.
+    private func page(_ path: String) -> (String, Data)? {
+        let log = (try? String(contentsOf: logFile, encoding: .utf8)) ?? ""
+        switch path {
+        case "/log.txt":
+            return ("text/plain; charset=utf-8", Data(log.utf8))
+        case "/results.json":
+            let data = (try? JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted, .sortedKeys])) ?? Data("[]".utf8)
+            return ("application/json; charset=utf-8", data)
+        case "/":
+            let lines = screen.map { line in
+                line.hasPrefix("✗") ? "<span class=bad>\(htmlEscaped(line))</span>" : htmlEscaped(line)
+            }.joined(separator: "\n")
+            let refresh = finished ? "" : "<meta http-equiv=refresh content=5>"
+            let html = """
+            <!doctype html><html><head><meta charset=utf-8>\(refresh)<title>CS3 Bridge Test</title>
+            <style>body{font:13px ui-monospace,Menlo,Consolas,monospace;margin:16px;background:#111;color:#ddd}
+            h1{font:600 20px system-ui,sans-serif;margin:0 0 4px}a{color:#7cf}.bad{color:#f98}
+            pre{white-space:pre-wrap;word-break:break-all}.status{color:#fd6}</style></head><body>
+            <h1>CS3 Bridge Test</h1>
+            <p><span class=status>\(htmlEscaped(status))</span> · <a href=/log.txt download=cs3-test.log>log.txt</a>
+            · <a href=/results.json download=cs3-results.json>results.json</a></p>
+            <pre>\(lines)</pre><h1>The whole log</h1><pre>\(htmlEscaped(log))</pre></body></html>
+            """
+            return ("text/html; charset=utf-8", Data(html.utf8))
+        default:
+            return nil
+        }
     }
 
     /// The browser's work for one extension, counted: "solve 1✓ resolve 2✗".

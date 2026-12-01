@@ -10,12 +10,17 @@ stand-ins, and a JSON protocol between the app and the engine. CS3Bridge brings 
 
 1. **The VM for tvOS** (`vm/`, workflow `OpenJDK Zero for tvOS`): works, in the tvOS simulator
    and on an Apple TV.
-2. **The test app** (`app/`, workflow `CS3Bridge test app`): works. It starts the VM and the
+2. **The engine** (`engine/`, workflow `CS3Bridge engine`): SkyStream's, built from source at
+   the commit SkyStream pins, with CS3Bridge's patches (`engine/patches`).
+3. **The test app** (`app/`, workflow `CS3Bridge test app`): works. It starts the VM and the
    engine, checks the browser, and runs the extensions in `app/Sources/Tests.json` (a mix of
    plain ones, ones behind Cloudflare and ones that use WebViewResolver), one line each on the
-   screen. The first one, Internet Archive, ran through hello → loadPlugin → search → load →
-   loadLinks in 6.5 s on an Apple TV.
-3. Nuvio: later.
+   screen; a computer on the same network sees the whole log at the address the screen shows
+   (port 8080). The first one, Internet Archive, ran through hello → loadPlugin → search → load
+   → loadLinks in 6.5 s on an Apple TV; of the 29, 13 gave links on the first run. The workflow
+   builds the IPA; it runs the app in the tvOS simulator too when the commit message says
+   `[sim]`.
+4. Nuvio: later.
 
 ## The VM
 
@@ -39,6 +44,12 @@ What tvOS needs beyond iOS:
     only where `__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__` is defined, which tvOS
     doesn't define: tvOS takes that path too. Without it the VM found no native function
     of the class libraries and died during start-up.
+
+## The engine
+
+| Patch | What |
+|---|---|
+| `cs3-compose-stable.patch` | Extensions built with the Compose compiler (Phisher's, among others) read `$stable`, Compose's stability mask, from CloudStream's classes too, which the engine's don't have: `NoSuchFieldError` as they load. The DEX converter reads it as 0; only Compose's runtime uses it. |
 
 ## The browser
 
