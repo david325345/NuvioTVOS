@@ -1,0 +1,20 @@
+diff --git a/packages/cs3_engine/engine/engine-core/src/main/kotlin/dev/akash/cs3engine/Mappers.kt b/packages/cs3_engine/engine/engine-core/src/main/kotlin/dev/akash/cs3engine/Mappers.kt
+index 58565eb..8048eb6 100644
+--- a/packages/cs3_engine/engine/engine-core/src/main/kotlin/dev/akash/cs3engine/Mappers.kt
++++ b/packages/cs3_engine/engine/engine-core/src/main/kotlin/dev/akash/cs3engine/Mappers.kt
+@@ -49,8 +49,15 @@ internal object Mappers {
+         "hasMainPage" to api.hasMainPage,
+         "sections" to api.mainPage.map { it.name }.filter { it.isNotBlank() },
+         "plugin" to api.sourcePlugin?.let { File(it).nameWithoutExtension },
++        // A TmdbProvider (StreamPlay and its kind) loads a title from its TMDB id ({"id":…,"type":…}) instead of
++        // a search: an app that knows the id can go straight to load(). Read by name, so no class has to resolve.
++        "tmdb" to isTmdbProvider(api),
+     )
+ 
++    private fun isTmdbProvider(api: MainAPI): Boolean =
++        generateSequence<Class<*>>(api.javaClass) { it.superclass }
++            .any { it.name == "com.lagradost.cloudstream3.metaproviders.TmdbProvider" }
++
+     fun searchItem(item: SearchResponse): Map<String, Any?> = mapOf(
+         "name" to item.name,
+         "url" to item.url,
