@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Starts the engine in the embedded JVM and runs one CloudStream extension through it:
-/// hello → loadPlugin → search → load → loadLinks. Each step goes to the screen and to
-/// stdout (prefixed "CS3TEST"), so the simulator run in CI can read it.
+/// Starts the engine in the embedded JVM, checks the browser it gets on tvOS (WebKit), and runs
+/// CloudStream extensions through it (Tests.json): download → loadPlugin → search → load →
+/// loadLinks, one line per extension on the screen. Every step also goes to stdout (prefixed
+/// "CS3TEST"), so the simulator run in CI can read it.
 @main
 struct CS3BridgeTestApp: App {
     @StateObject private var run = TestRun()
@@ -19,17 +20,28 @@ struct LogView: View {
     @ObservedObject var run: TestRun
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("CS3 Bridge Test")
-                .font(.system(size: 40, weight: .bold))
-            ForEach(Array(run.lines.suffix(28).enumerated()), id: \.offset) { _, line in
-                Text(line)
-                    .font(.system(size: 20, design: .monospaced))
-                    .lineLimit(2)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("CS3 Bridge Test")
+                    .font(.system(size: 32, weight: .bold))
+                Spacer()
+                Text(run.status)
+                    .font(.system(size: 18, design: .monospaced))
+                    .foregroundColor(.yellow)
+                    .lineLimit(1)
             }
-            Spacer()
+            .padding(.bottom, 6)
+            ForEach(Array(run.screen.suffix(44).enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .font(.system(size: 16, design: .monospaced))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .foregroundColor(line.hasPrefix("✗") ? Color(red: 1, green: 0.55, blue: 0.5) : .white)
+            }
+            Spacer(minLength: 0)
         }
-        .padding(60)
+        .padding(.horizontal, 60)
+        .padding(.vertical, 36)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.black)
         .foregroundColor(.white)
@@ -40,26 +52,59 @@ struct EngineError: Error, CustomStringConvertible {
     let description: String
 }
 
+/// True for the first caller only.
+final class Once {
+    private var done = false
+    func claim() -> Bool {
+        if done { return false }
+        done = true
+        return true
+    }
+}
+
+/// One extension to run (Tests.json).
+struct PluginTest: Decodable {
+    let name: String
+    let url: String
+    let query: String
+    let group: String
+    let language: String?
+    let flags: [String]?
+}
+
+/// What one extension's run came to.
+struct PluginResult {
+    let test: PluginTest
+    var ok = false
+    var stage = "download"
+    var problem: String?
+    var category: String?
+    var results = 0
+    var links = 0
+    var subtitles = 0
+    var seconds = 0.0
+    var memoryMB = 0
+    var web: [String] = []
+}
+
 @MainActor
 final class TestRun: ObservableObject {
-    @Published var lines: [String] = []
-
-    /// SkyStream's own example: an official extension with public-domain films.
-    private let pluginURL = "https://raw.githubusercontent.com/recloudstream/extensions/builds/InternetArchiveProvider.cs3"
-    private let provider = "Internet Archive"
-    private let query = "His Girl Friday"
+    /// What the screen shows: the checks, then one line per extension.
+    @Published var screen: [String] = []
+    @Published var status = "starting"
 
     private var engine: CS3Engine?
+    private var web: CS3WebHost?
     private var nextId = 0
     private var started = false
+    private let clock = ContinuousClock()
 
-    /// Also kept in Library/Caches/cs3-test.log, which CI reads from the simulator's container,
-    /// and in the system log (NSLog): stdout reaches CI only while simctl stays attached.
+    /// Also kept in Library/Caches/cs3-test.log, and in the system log (NSLog): stdout reaches CI
+    /// only while simctl stays attached.
     private let logFile: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("cs3-test.log")
 
     func log(_ line: String) {
-        lines.append(line)
         print("CS3TEST \(line)")
         fflush(stdout)
         NSLog("CS3TEST %@", line)
@@ -73,93 +118,319 @@ final class TestRun: ObservableObject {
         }
     }
 
+    /// A line for the screen, and the log.
+    func show(_ line: String) {
+        screen.append(line)
+        log(line)
+    }
+
     func start() async {
         guard !started else { return }
         started = true
         try? FileManager.default.removeItem(at: logFile)
-        let clock = ContinuousClock()
         let begin = clock.now
         do {
-            try await steps()
-            log("DONE ok in \(seconds(clock.now - begin))")
+            let verdict = try await everything()
+            log("DONE \(verdict) in \(seconds(clock.now - begin))")
         } catch {
+            show("✗ \(error)")
             log("DONE failed: \(error)")
         }
+        status = "done"
         if ProcessInfo.processInfo.environment["CS3_EXIT_WHEN_DONE"] == "1" {
             exit(0)
         }
     }
 
-    private func steps() async throws {
+    /// "ok" when the VM, the browser and the baseline extension work; the rest is the report.
+    private func everything() async throws -> String {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let dataDir = caches.appendingPathComponent("cs3", isDirectory: true)
         guard let engineDir = Bundle.main.resourceURL?.appendingPathComponent("Engine").path else {
             throw EngineError(description: "no Engine folder in the app")
         }
-        let jars = (try? FileManager.default.contentsOfDirectory(atPath: engineDir).filter { $0.hasSuffix(".jar") }) ?? []
-        log("engine jars: \(jars.count)")
+        guard let testsURL = Bundle.main.url(forResource: "Tests", withExtension: "json") else {
+            throw EngineError(description: "no Tests.json in the app")
+        }
+        let tests = try JSONDecoder().decode([PluginTest].self, from: Data(contentsOf: testsURL))
+
         let engine = CS3Engine(engineDir: engineDir, dataDir: dataDir.path)
+        let web = CS3WebHost(engine: engine)
+        web.log = { [weak self] line in self?.log(line) }
         engine.onEvent = { [weak self] event in
-            Task { @MainActor in self?.log("event \(event.prefix(160))") }
+            Task { @MainActor in self?.event(event) }
         }
         self.engine = engine
+        self.web = web
 
-        let hello = try await timed("hello") { try await self.call("hello") }
-        log("hello: \(compact(hello))")
+        status = "starting the VM"
+        let helloStart = clock.now
+        let hello = try await call("hello", timeout: 120)
+        show("✓ VM and engine in \(seconds(clock.now - helloStart)): \(hello["vm"] ?? "?"), engine \(hello["engine"] ?? "?")")
 
-        let pluginFile = try await timed("download") { try await self.download(self.pluginURL, into: dataDir) }
-        let loaded = try await timed("loadPlugin") {
-            try await self.call("loadPlugin", ["path": pluginFile.path, "url": self.pluginURL])
+        status = "the browser"
+        let (lines, browserPassed) = await withCheckedContinuation { continuation in
+            web.selfTest { lines, passed in continuation.resume(returning: (lines, passed)) }
         }
-        log("loadPlugin: \(compact(loaded))")
+        lines.forEach(show)
+        let webKitLoaded = web.loadWebKit() == nil
 
-        let found = try await timed("search") {
-            try await self.call("search", ["provider": self.provider, "query": self.query, "plugin": pluginFile.path])
-        }
-        let items = found["items"] as? [[String: Any]] ?? []
-        log("search: \(items.count) results")
-        for item in items.prefix(3) {
-            log("  \(item["name"] ?? "?") · \(item["url"] ?? "?")")
-        }
-        guard let first = items.first, let url = first["url"] as? String else {
-            throw EngineError(description: "search found nothing")
-        }
-
-        let details = try await timed("load") {
-            try await self.call("load", ["provider": self.provider, "url": url, "plugin": pluginFile.path])
-        }
-        log("load: \(details["name"] ?? "?") (\(details["type"] ?? "?"))")
-        let episodes = details["episodes"] as? [[String: Any]] ?? []
-        guard let data = (details["dataUrl"] as? String) ?? (episodes.first?["data"] as? String) else {
-            throw EngineError(description: "load gave no data for loadLinks")
+        screen.append("")
+        var results: [PluginResult] = []
+        for (index, test) in tests.enumerated() {
+            let result = await runPlugin(test, number: index + 1, of: tests.count, dataDir: dataDir)
+            results.append(result)
+            show(line(for: result))
+            report(result)
         }
 
-        let links = try await timed("loadLinks") {
-            try await self.call("loadLinks", ["provider": self.provider, "data": data, "timeoutMs": 60000, "plugin": pluginFile.path])
+        screen.append("")
+        summary(results).forEach(show)
+        let peak = results.map(\.memoryMB).max() ?? 0
+        show("memory: up to \(peak) MB used\(availableText())")
+
+        let baseline = results.first { $0.test.group == "baseline" }
+        if !webKitLoaded { return "failed: no WebKit" }
+        if baseline?.ok != true { return "failed: the baseline extension didn't work" }
+        return browserPassed ? "ok" : "ok (a browser check failed)"
+    }
+
+    // MARK: - Events
+
+    private func event(_ raw: String) {
+        guard let event = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] else {
+            log("event \(raw.prefix(200))")
+            return
         }
-        let found2 = links["links"] as? [[String: Any]] ?? []
-        log("loadLinks: \(found2.count) links")
-        for link in found2.prefix(5) {
-            log("  \(link["name"] ?? "?") · \(link["type"] ?? "?") · \(String(describing: link["url"] ?? "?").prefix(90))")
+        if web?.handleEvent(event) == true {
+            log("event webRequest \(event["op"] ?? "?") \(String(describing: event["url"] ?? "").prefix(120))")
+            return
         }
-        if found2.isEmpty { throw EngineError(description: "no links") }
+        log("event \(raw.prefix(200))")
+    }
+
+    // MARK: - One extension
+
+    private func runPlugin(_ test: PluginTest, number: Int, of total: Int, dataDir: URL) async -> PluginResult {
+        var result = PluginResult(test: test)
+        let begin = clock.now
+        _ = web?.takeReport()
+        log("── \(number)/\(total) \(test.name) (\(test.group); \(test.flags?.joined(separator: ", ") ?? "-"))")
+        var pluginFile: URL?
+        func step(_ name: String) {
+            result.stage = name
+            status = "\(number)/\(total) \(test.name): \(name)…"
+            log("\(test.name): \(name)…")
+        }
+        do {
+            step("download")
+            let file = try await download(test.url, into: dataDir)
+            pluginFile = file
+
+            step("loadPlugin")
+            let loaded = try await call("loadPlugin", ["path": file.path, "url": test.url], timeout: 120)
+            log("\(test.name): loadPlugin \(compact(loaded))")
+            if let notes = loaded["notes"] as? [String: Any] {
+                let failed = notes["failedMethods"] as? Int ?? 0
+                if failed > 0 || notes["incomplete"] as? Bool == true || notes["outOfMemory"] as? Bool == true {
+                    result.web.append("conversion: \(failed) methods failed\(notes["outOfMemory"] as? Bool == true ? ", out of memory" : "")")
+                }
+            }
+            let providers = loaded["providers"] as? [[String: Any]] ?? []
+            guard let provider = pickProvider(providers, for: test.name) else {
+                throw EngineError(description: "the extension registered no provider")
+            }
+
+            step("search")
+            let found = try await call("search", ["provider": provider, "query": test.query, "plugin": file.path], timeout: 75)
+            let items = (found["items"] as? [[String: Any]] ?? []).filter { $0["url"] is String }
+            result.results = items.count
+            for item in items.prefix(3) {
+                log("\(test.name):   \(item["name"] ?? "?") · \(item["url"] ?? "?")")
+            }
+            guard let first = items.first, let url = first["url"] as? String else {
+                throw EngineError(description: "no results for \"\(test.query)\"")
+            }
+
+            step("load")
+            let details = try await call("load", ["provider": provider, "url": url, "plugin": file.path], timeout: 75)
+            log("\(test.name): load \(details["name"] ?? "?") (\(details["type"] ?? "?")), keys \(details.keys.sorted().joined(separator: ","))")
+            guard let data = linkData(details) else {
+                throw EngineError(description: "load gave nothing for loadLinks")
+            }
+
+            step("loadLinks")
+            let links = try await call("loadLinks", ["provider": provider, "data": data, "timeoutMs": 60000, "plugin": file.path], timeout: 110)
+            let found2 = links["links"] as? [[String: Any]] ?? []
+            result.links = found2.count
+            result.subtitles = (links["subtitles"] as? [Any])?.count ?? 0
+            for link in found2.prefix(4) {
+                log("\(test.name):   \(link["name"] ?? "?") · \(link["type"] ?? "?") · \(String(describing: link["url"] ?? "?").prefix(110))")
+            }
+            if let error = links["error"] { log("\(test.name): loadLinks error \(error)") }
+            if found2.isEmpty { throw EngineError(description: "no links") }
+            result.ok = true
+        } catch {
+            result.problem = "\(error)"
+            result.category = category(of: "\(error)")
+            log("\(test.name): \(result.stage) failed: \(String(describing: error).prefix(1500))")
+        }
+        result.seconds = elapsed(begin)
+        if let file = pluginFile {
+            _ = try? await call("unloadPlugin", ["path": file.path], timeout: 30)
+        }
+        result.memoryMB = CS3MemoryUsedMB()
+        result.web += web?.takeReport() ?? []
+        return result
+    }
+
+    private func pickProvider(_ providers: [[String: Any]], for plugin: String) -> String? {
+        let names = providers.compactMap { $0["name"] as? String }
+        let simple = plugin.lowercased().replacingOccurrences(of: "provider", with: "")
+        return names.first { $0.lowercased().replacingOccurrences(of: " ", with: "") == simple }
+            ?? names.first { $0.lowercased().contains(simple) || simple.contains($0.lowercased()) }
+            ?? names.first
+    }
+
+    /// What loadLinks takes: a film's dataUrl, or a show's first episode.
+    private func linkData(_ details: [String: Any]) -> String? {
+        if let data = details["dataUrl"] as? String, !data.isEmpty { return data }
+        if let episodes = details["episodes"] as? [[String: Any]] {
+            return episodes.compactMap { $0["data"] as? String }.first
+        }
+        if let groups = details["episodes"] as? [String: Any] {  // an anime's, by dub status
+            for value in groups.values {
+                if let list = value as? [[String: Any]], let data = list.compactMap({ $0["data"] as? String }).first { return data }
+            }
+        }
+        return nil
+    }
+
+    // MARK: - The report
+
+    private func line(for result: PluginResult) -> String {
+        var parts = ["\(result.ok ? "✓" : "✗") \(result.test.name)"]
+        if result.ok {
+            parts.append("\(result.results) results · \(result.links) links" + (result.subtitles > 0 ? " · \(result.subtitles) subs" : ""))
+        } else {
+            parts.append("\(result.stage): \(result.category ?? "error")")
+        }
+        parts.append(String(format: "%.1f s", result.seconds))
+        if !result.web.isEmpty { parts.append("web: " + webSummary(result.web)) }
+        if !result.ok, let problem = result.problem { parts.append(shortProblem(problem)) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func report(_ result: PluginResult) {
+        let fields = [
+            result.test.name, result.test.group, result.ok ? "ok" : "failed", result.stage,
+            result.category ?? "", "\(result.results)", "\(result.links)", "\(result.subtitles)",
+            String(format: "%.1f", result.seconds), "\(result.memoryMB)",
+            result.web.joined(separator: " / "), String((result.problem ?? "").prefix(300)).replacingOccurrences(of: "\n", with: " "),
+        ]
+        log("RESULT|" + fields.joined(separator: "|"))
+    }
+
+    /// The browser's work for one extension, counted: "solve 1✓ resolve 2✗".
+    private func webSummary(_ lines: [String]) -> String {
+        var counts: [(String, Int, Int)] = []
+        for line in lines {
+            let kind = String(line.prefix { $0 != " " && $0 != ":" })
+            let failed = line.contains("not cleared") || line.contains("nothing matched") || line.contains("failed")
+                || line.contains("no browser") || line.contains("not shown")
+            if let index = counts.firstIndex(where: { $0.0 == kind }) {
+                counts[index].1 += failed ? 0 : 1
+                counts[index].2 += failed ? 1 : 0
+            } else {
+                counts.append((kind, failed ? 0 : 1, failed ? 1 : 0))
+            }
+        }
+        var parts: [String] = []
+        for (kind, good, bad) in counts {
+            var marks = [kind]
+            if good > 0 { marks.append("\(good)✓") }
+            if bad > 0 { marks.append("\(bad)✗") }
+            parts.append(marks.joined(separator: " "))
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    private func summary(_ results: [PluginResult]) -> [String] {
+        let ok = results.filter(\.ok).count
+        var lines = ["Summary: \(ok) of \(results.count) extensions gave links"]
+        var groups: [String] = []
+        for group in ["baseline", "plain", "popular", "cloudflare", "webview", "big"] {
+            let members = results.filter { $0.test.group == group }
+            if members.isEmpty { continue }
+            groups.append("\(group) \(members.filter(\.ok).count)/\(members.count)")
+        }
+        lines.append("by group: " + groups.joined(separator: " · "))
+        var problems: [String: Int] = [:]
+        for result in results where !result.ok {
+            problems["\(result.stage): \(result.category ?? "error")", default: 0] += 1
+        }
+        if !problems.isEmpty {
+            lines.append("failures: " + problems.sorted { $0.value > $1.value }.map { "\($0.key) ×\($0.value)" }.joined(separator: " · "))
+        }
+        let web = results.flatMap(\.web)
+        if !web.isEmpty { lines.append("browser, all: " + webSummary(web)) }
+        return lines
+    }
+
+    private func category(of problem: String) -> String {
+        let text = problem.lowercased()
+        if text.contains("no answer in ") { return "timeout" }
+        if text.contains("no results") { return "no results" }
+        if text.contains("no links") { return "no links" }
+        if text.contains("cloudflare") || text.contains("challenge") || text.contains("cf-mitigated") { return "bot check" }
+        if text.contains("noclassdeffound") || text.contains("classnotfound") || text.contains("nosuchmethod")
+            || text.contains("nosuchfield") || text.contains("verifyerror") || text.contains("abstractmethod")
+            || text.contains("unsatisfiedlink") || text.contains("linkageerror") { return "engine: missing class or method" }
+        if text.contains("outofmemory") { return "out of memory" }
+        if text.contains("unknownhost") || text.contains("unable to resolve") || text.contains("nodename") { return "network: unknown host" }
+        if text.contains("ssl") || text.contains("certificate") || text.contains("handshake") { return "network: TLS" }
+        if text.contains("sockettimeout") || text.contains("timed out") || text.contains("timeout") { return "network: timeout" }
+        if text.contains("connect") || text.contains("eof") || text.contains("reset") { return "network" }
+        if text.contains("http 4") || text.contains("http 5") || text.contains(" 403") || text.contains(" 404") { return "HTTP error" }
+        if text.contains("download") { return "download" }
+        return "error"
+    }
+
+    private func shortProblem(_ problem: String) -> String {
+        let first = problem.split(separator: "\n").first.map(String.init) ?? problem
+        return String(first.prefix(90))
+    }
+
+    private func availableText() -> String {
+        let available = CS3MemoryAvailableMB()
+        return available > 0 ? ", \(available) MB still available to the app" : ""
     }
 
     // MARK: - Engine calls
 
-    private func call(_ method: String, _ params: [String: Any] = [:]) async throws -> [String: Any] {
+    /// One engine call, given up on after `timeout` seconds (the engine may still finish it).
+    private func call(_ method: String, _ params: [String: Any] = [:], timeout: Double) async throws -> [String: Any] {
         guard let engine else { throw EngineError(description: "no engine") }
         nextId += 1
         let request: [String: Any] = ["id": nextId, "method": method, "params": params]
         let body = String(data: try JSONSerialization.data(withJSONObject: request), encoding: .utf8)!
-        let raw: String = await withCheckedContinuation { continuation in
-            engine.send(body) { response in continuation.resume(returning: response) }
+        let raw: String = try await withCheckedThrowingContinuation { continuation in
+            // Both answers come on the main queue: whichever is first resumes.
+            let once = Once()
+            engine.send(body) { response in
+                if once.claim() { continuation.resume(returning: response) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+                if once.claim() {
+                    continuation.resume(throwing: EngineError(description: "\(method): no answer in \(Int(timeout)) s"))
+                }
+            }
         }
         guard let object = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else {
             throw EngineError(description: "\(method): not JSON: \(raw.prefix(200))")
         }
         if let error = object["error"] as? [String: Any] {
-            let trace = (error["trace"] as? String).map { "\n\($0.prefix(600))" } ?? ""
+            let trace = (error["trace"] as? String).map { "\n\($0.prefix(1200))" } ?? ""
             throw EngineError(description: "\(method): \(error["type"] ?? "?"): \(error["message"] ?? "")\(trace)")
         }
         if let result = object["result"] as? [String: Any] { return result }
@@ -169,30 +440,24 @@ final class TestRun: ObservableObject {
     private func download(_ address: String, into dataDir: URL) async throws -> URL {
         let folder = dataDir.appendingPathComponent("plugins", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let target = folder.appendingPathComponent(URL(string: address)!.lastPathComponent)
-        let (temporary, response) = try await URLSession.shared.download(from: URL(string: address)!)
+        guard let url = URL(string: address) else { throw EngineError(description: "download: bad URL") }
+        let target = folder.appendingPathComponent(url.lastPathComponent)
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        let (temporary, response) = try await URLSession.shared.download(for: request)
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
             throw EngineError(description: "download: HTTP \(http.statusCode)")
         }
         try? FileManager.default.removeItem(at: target)
         try FileManager.default.moveItem(at: temporary, to: target)
-        let size = (try? FileManager.default.attributesOfItem(atPath: target.path)[.size] as? Int) ?? 0
-        log("plugin: \(target.lastPathComponent), \(size / 1024) KB")
         return target
     }
 
-    private func timed<T>(_ name: String, _ body: () async throws -> T) async throws -> T {
-        let clock = ContinuousClock()
-        let begin = clock.now
-        log("\(name)…")
-        do {
-            let value = try await body()
-            log("\(name) took \(seconds(clock.now - begin))")
-            return value
-        } catch {
-            log("\(name) failed after \(seconds(clock.now - begin))")
-            throw error
-        }
+    // MARK: - Helpers
+
+    private func elapsed(_ since: ContinuousClock.Instant) -> Double {
+        let (s, attoseconds) = (clock.now - since).components
+        return Double(s) + Double(attoseconds) / 1e18
     }
 
     private func seconds(_ duration: Duration) -> String {
@@ -203,6 +468,6 @@ final class TestRun: ObservableObject {
     private func compact(_ value: [String: Any]) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
               let text = String(data: data, encoding: .utf8) else { return "\(value)" }
-        return String(text.prefix(300))
+        return String(text.prefix(400))
     }
 }

@@ -2,7 +2,8 @@ name: CS3Bridge test app
 
 # Builds the tvOS test app (app/) with the VM of the last successful "OpenJDK Zero for
 # tvOS" run and SkyStream's engine jars: an unsigned IPA for an Apple TV, and a run in the
-# tvOS simulator that loads a real .cs3 and prints each step (sim.log).
+# tvOS simulator that checks the browser (WebKit) and runs the extensions in
+# app/Sources/Tests.json, printing each step (sim.log).
 on:
   push:
     branches: [cs3bridge]
@@ -20,7 +21,7 @@ env:
 jobs:
   app:
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
 
@@ -77,6 +78,22 @@ jobs:
           (cd ../out && zip -qry CS3BridgeTest-unsigned.ipa Payload)
           echo "::notice::CS3BridgeTest-unsigned.ipa $(du -h ../out/CS3BridgeTest-unsigned.ipa | cut -f1)"
 
+      - name: What the IPA holds
+        run: |
+          set -euo pipefail
+          app=out/Payload/CS3BridgeTest.app
+          fw=$app/Frameworks/OpenJDKRuntime.framework
+          # Unpacked, and packed as the IPA packs it (zip): the VM's code has to ship in the app;
+          # the Java class library and the engine are data the app could download instead.
+          packed() { (cd "$(dirname "$1")" && zip -qry - "$(basename "$1")" | wc -c | awk '{ printf "%.1f MB", $1 / 1048576 }'); }
+          size() { du -sh "$1" | cut -f1; }
+          line="VM code $(size "$fw/OpenJDKRuntime") ($(packed "$fw/OpenJDKRuntime") packed)"
+          line="$line · Java class library $(size "$fw/lib") ($(packed "$fw/lib"))"
+          line="$line · engine jars $(size "$app/Engine") ($(packed "$app/Engine"))"
+          line="$line · the app's own code $(size "$app/CS3BridgeTest") ($(packed "$app/CS3BridgeTest"))"
+          echo "::notice::$line"
+          du -sh "$fw/lib"/* | sort -h | tail -8
+
       - uses: actions/upload-artifact@v4
         with:
           name: CS3BridgeTest-unsigned-ipa
@@ -102,7 +119,8 @@ jobs:
           SIMCTL_CHILD_CS3_EXIT_WHEN_DONE=1 xcrun simctl launch --console-pty --terminate-running-process \
             "$udid" dev.david325345.cs3bridgetest > ../sim.log 2>&1 &
           pid=$!
-          for _ in $(seq 1 600); do
+          # The browser's checks and every extension in Tests.json: up to about an hour.
+          for _ in $(seq 1 4800); do
             grep -q "CS3TEST DONE" ../sim.log && break
             kill -0 "$pid" 2>/dev/null || break
             sleep 1
@@ -110,7 +128,7 @@ jobs:
           sleep 2
           kill "$pid" 2>/dev/null || true
           echo "--- the app's output"
-          tail -200 ../sim.log
+          grep -a '^CS3TEST' ../sim.log || tail -200 ../sim.log
           # A crash report takes a few seconds to be written.
           sleep 15
           for report in ~/Library/Logs/DiagnosticReports/CS3BridgeTest*; do
@@ -123,6 +141,8 @@ jobs:
           xcrun simctl spawn "$udid" log show --last 5m --style compact \
             --predicate 'process == "CS3BridgeTest"' 2>/dev/null | tail -120 || true
           done_line=$(grep -m1 "CS3TEST DONE" ../sim.log || echo "CS3TEST DONE missing: the app ended or hung first")
+          grep -a -E '^CS3TEST (Summary|by group|failures|browser, all|memory|✓ WebKit|✗ no WebKit)' ../sim.log \
+            | sed 's/^CS3TEST /::notice::/' || true
           echo "::notice::${done_line#CS3TEST }"
           grep -q "CS3TEST DONE ok" ../sim.log
 

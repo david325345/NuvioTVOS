@@ -8,8 +8,13 @@ stand-ins, and a JSON protocol between the app and the engine. CS3Bridge brings 
 
 ## Status
 
-1. **The VM for tvOS** (`vm/`, workflow `OpenJDK Zero for tvOS`): in progress.
-2. A tvOS test app that starts the VM and the engine, and loads a real `.cs3`: next.
+1. **The VM for tvOS** (`vm/`, workflow `OpenJDK Zero for tvOS`): works, in the tvOS simulator
+   and on an Apple TV.
+2. **The test app** (`app/`, workflow `CS3Bridge test app`): works. It starts the VM and the
+   engine, checks the browser, and runs the extensions in `app/Sources/Tests.json` (a mix of
+   plain ones, ones behind Cloudflare and ones that use WebViewResolver), one line each on the
+   screen. The first one, Internet Archive, ran through hello → loadPlugin → search → load →
+   loadLinks in 6.5 s on an Apple TV.
 3. Nuvio: later.
 
 ## The VM
@@ -35,10 +40,26 @@ What tvOS needs beyond iOS:
     doesn't define: tvOS takes that path too. Without it the VM found no native function
     of the class libraries and died during start-up.
 
+## The browser
+
+CloudStream extensions need a browser for bot checks (`CloudflareKiller`) and for
+`WebViewResolver`. SkyStream's engine asks the app for one with `webRequest` events: `solve` (a
+check to clear: the site's cookies and the browser's User-Agent come back), `resolve` (a hidden
+page whose requests go back to the engine until it has the one it wants) and `fetch` (a request
+sent from inside one of the site's pages). tvOS's SDK has no WebKit, but tvOS has it: the test app
+loads it at run time and drives WKWebView through the Objective-C runtime (`CS3WebHost`), as
+tvOS Browser does. That's private API: fine for an IPA installed by hand, not for the App Store.
+
+WebKit tells an app nothing of a page's requests, so a resolve's page reports what its own
+scripts can see: Resource Timing, fetch and XMLHttpRequest calls, and media and frame sources.
+
 ## Credits and licence
 
 - SkyStream (https://github.com/akashdh11/skystream, GPL-3.0): the build and packaging these
-  scripts adapt, `patches/cs3-ios-zero-rw-code-cache.patch`, and the engine CS3Bridge will run.
+  scripts adapt, `patches/cs3-ios-zero-rw-code-cache.patch`, the engine CS3Bridge runs, its
+  iOS bridge (`CS3Engine.m`) and its page capture script (`CS3WebHost.m`).
+- tvOS Browser (https://github.com/jvanakker/tvOSBrowser): the idea of loading WebKit at run
+  time on tvOS.
 - OpenJDK Mobile (GPL-2.0 with the Classpath Exception), Mangatan's patches and runtime,
   openjdk-mobile/ios-tools (`symbol_keeper.cpp`, AGPL-3.0).
 - CS3Bridge is GPL-3.0 (`LICENSE`).
