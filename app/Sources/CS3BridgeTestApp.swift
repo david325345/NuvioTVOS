@@ -332,7 +332,11 @@ final class TestRun: ObservableObject {
                 if let ms = notes["convertMs"] as? Double { result.convertSeconds = ms / 1000 }
                 result.cached = notes["cached"] as? Bool ?? false
                 let failed = notes["failedMethods"] as? Int ?? 0
-                if failed > 0 || notes["incomplete"] as? Bool == true || notes["outOfMemory"] as? Bool == true {
+                let stubbed = notes["stubbedMethods"] as? [String] ?? []
+                for method in stubbed { log("\(test.name): left out \(method)") }
+                if !stubbed.isEmpty {
+                    result.web.append("conversion: \(stubbed.count) methods left out")
+                } else if failed > 0 || notes["incomplete"] as? Bool == true || notes["outOfMemory"] as? Bool == true {
                     result.web.append("conversion: \(failed) methods failed\(notes["outOfMemory"] as? Bool == true ? ", out of memory" : "")")
                 }
             }

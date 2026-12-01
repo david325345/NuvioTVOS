@@ -1,0 +1,169 @@
+diff --git a/packages/cs3_engine/engine/engine-jvm/src/main/kotlin/dev/akash/cs3engine/jvm/Dex2Jar.kt b/packages/cs3_engine/engine/engine-jvm/src/main/kotlin/dev/akash/cs3engine/jvm/Dex2Jar.kt
+--- a/packages/cs3_engine/engine/engine-jvm/src/main/kotlin/dev/akash/cs3engine/jvm/Dex2Jar.kt
++++ b/packages/cs3_engine/engine/engine-jvm/src/main/kotlin/dev/akash/cs3engine/jvm/Dex2Jar.kt
+@@ -55,9 +55,20 @@
+     /**
+      * Bump when conversion settings or the cache layout change, so stale entries are not reused. 5: exits
+      * and class probes redirected; version 4's entries are carried over (carryOver). 6: Compose's `$stable`
+-     * read as 0 (redirected); version 5's entries are carried over.
++     * read as 0 (redirected); version 5's entries are carried over. 7: a method that can't be converted
++     * throws instead (stubbed); version 6's complete entries are carried over, the others converted again.
+      */
+-    internal const val CACHE_VERSION = 6
++    internal const val CACHE_VERSION = 7
++
++    /**
++     * Statements (as [codeSize] counts them) above which a method isn't converted at all but throws: dex2jar's
++     * analyses of one that big take more memory than an iOS VM has. StreamPlay's two biggest (about 16 000 and
++     * 17 000) exhaust a desktop JVM's 6 GB; CineStream's biggest (4 000) converts on an Apple TV.
++     */
++    private const val LEAVE_OUT_ABOVE = 12_000
++
++    /** Statements above which a method's analyses run one at a time: two big ones at once run out sooner. */
++    private const val ONE_AT_A_TIME_ABOVE = 4_000
+ 
+     /** Entries no load has used for this long are deleted: plugins get updated and removed. */
+     private const val UNUSED_DAYS = 60L
+@@ -111,6 +122,8 @@
+         /** Android types the code uses as interfaces: PluginClassLoader must stub them as such. */
+         val interfaces: Set<String>,
+         val outOfMemory: Boolean = false,
++        /** The methods that throw instead of their code ([stub]), with why: too big, out of memory, too long. */
++        val stubbed: List<String> = emptyList(),
+     ) {
+         /** True when some classes or methods did not make it (e.g. out of memory on a huge method). */
+         val incomplete: Boolean get() = jvmClasses < dexClasses || failedMethods > 0
+@@ -123,6 +136,7 @@
+             "convertMs" to ms,
+             "cached" to cached,
+             "outOfMemory" to outOfMemory,
++            "stubbedMethods" to stubbed,
+         )
+     }
+ 
+@@ -179,7 +193,8 @@
+         }
+         meta.setLastModified(System.currentTimeMillis())
+         val interfaces = props.getProperty("interfaces").orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+-        return Result(File(dir, JAR), dex.toInt(), jvm.toInt(), failed.toInt(), ms, cached = !fresh, interfaces, outOfMemoryAt != null)
++        val stubbed = props.getProperty("stubbed").orEmpty().split("; ").filter { it.isNotBlank() }
++        return Result(File(dir, JAR), dex.toInt(), jvm.toInt(), failed.toInt(), ms, cached = !fresh, interfaces, outOfMemoryAt != null, stubbed)
+     }
+ 
+     /** Converts [cs3] into [dir]: the jar, and the metadata [cached] reads. */
+@@ -191,6 +206,7 @@
+         val failedMethods = AtomicInteger()
+         val outOfMemory = AtomicBoolean()
+         val interfaces = ConcurrentHashMap.newKeySet<String>()
++        val stubbed = Collections.synchronizedList(mutableListOf<String>())
+         val handler = object : DexExceptionHandler {
+             override fun handleFileException(e: Exception) {
+                 failedMethods.incrementAndGet()
+@@ -198,6 +214,10 @@
+ 
+             override fun handleMethodTranslateException(method: Method, node: DexMethodNode, mv: MethodVisitor, e: Exception) {
+                 failedMethods.incrementAndGet()
++                if (e.message == OUT_OF_MEMORY) outOfMemory.set(true)
++                val name = "${method.owner.removePrefix("L").removeSuffix(";").replace('/', '.')}.${method.name}"
++                stubbed += "$name (${e.message ?: e.javaClass.simpleName})"
++                stub(mv, "$name: ${e.message ?: e.javaClass.simpleName}")
+             }
+         }
+         val progress = Progress(cs3, started)
+@@ -220,9 +240,27 @@
+         props["interfaces"] = interfaces.sorted().joinToString(",")
+         // Whether memory runs out depends on the heap: kept, but retried in a VM given more.
+         if (outOfMemory.get()) props["outOfMemoryAt"] = Runtime.getRuntime().maxMemory().toString()
++        if (stubbed.isNotEmpty()) props["stubbed"] = stubbed.sorted().joinToString("; ")
+         File(dir, META).outputStream().use { props.store(it, null) }
+     }
+ 
++    /** Why a method's preparation ran out of memory: its stub says so, and the entry is retried in a bigger VM. */
++    private const val OUT_OF_MEMORY = "out of memory"
++
++    /**
++     * A method dex2jar couldn't convert, as its own handler writes one: code that throws when the method is
++     * called. Its class stays, and with it the rest of the extension. Without code at all the class would not
++     * load (an absent Code attribute), and a class lost to one method can take the whole extension with it
++     * (StreamPlay's StreamPlayExtractor, a quarter of its code).
++     */
++    private fun stub(mv: MethodVisitor, what: String) {
++        mv.visitTypeInsn(Opcodes.NEW, "java/lang/UnsupportedOperationException")
++        mv.visitInsn(Opcodes.DUP)
++        mv.visitLdcInsn("CS3Bridge couldn't convert $what")
++        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/UnsupportedOperationException", "<init>", "(Ljava/lang/String;)V", false)
++        mv.visitInsn(Opcodes.ATHROW)
++    }
++
+     /** Converts every class, several methods at a time; returns them in DEX order, apart from any that failed. */
+     private fun convertClasses(
+         reader: BaseDexFileReader,
+@@ -354,19 +392,44 @@
+ 
+         fun context(node: DexClassNode): Context = contexts.getOrPut(node.className) { Context(node.className) }
+ 
+-        /** Converts [method]'s code ahead of its class, keeping any failure for dex2jar to report then. */
++        /** One big method's analyses at a time ([ONE_AT_A_TIME_ABOVE]). */
++        private val big = Semaphore(1)
++
++        /**
++         * Converts [method]'s code ahead of its class, keeping any failure for dex2jar to report then. A method
++         * too big to try, or whose analyses run out of memory or stack, fails as an exception: dex2jar's handler
++         * then writes it a stub ([stub]) and the class converts, where an error would lose the class.
++         */
+         fun prepare(method: DexMethodNode, context: Context) {
+-            prepared[method] = try {
+-                val ir = super.dex2ir(method)
+-                optimize(ir)
+-                val code = MethodNode(Opcodes.ASM9, method.access, method.method.name, method.method.desc, null, null)
+-                ir2j(ir, code, context)
+-                Prepared(code, null)
+-            } catch (t: Throwable) {
+-                Prepared(null, t)
++            val size = method.codeSize()
++            prepared[method] = when {
++                size > LEAVE_OUT_ABOVE -> Prepared(null, IllegalStateException("too big to convert ($size statements)"))
++                size > ONE_AT_A_TIME_ABOVE -> {
++                    big.acquire()
++                    try {
++                        prepareNow(method, context)
++                    } finally {
++                        big.release()
++                    }
++                }
++                else -> prepareNow(method, context)
+             }
+         }
+ 
++        private fun prepareNow(method: DexMethodNode, context: Context): Prepared = try {
++            val ir = super.dex2ir(method)
++            optimize(ir)
++            val code = MethodNode(Opcodes.ASM9, method.access, method.method.name, method.method.desc, null, null)
++            ir2j(ir, code, context)
++            Prepared(code, null)
++        } catch (e: OutOfMemoryError) {
++            Prepared(null, IllegalStateException(OUT_OF_MEMORY))
++        } catch (e: StackOverflowError) {
++            Prepared(null, IllegalStateException("too deep to convert"))
++        } catch (t: Throwable) {
++            Prepared(null, t)
++        }
++
+         @Suppress("UNCHECKED_CAST")
+         fun convert(dex: DexFileNode, node: DexClassNode, visitors: ClassVisitorFactory, index: Any) =
+             convertClass(dex, node, visitors, index as Map<String, Clz>)
+@@ -504,6 +567,14 @@
+         val jar = File(previous, JAR)
+         val meta = File(previous, META)
+         if (!jar.isFile || !meta.isFile) return null
++        // An entry that lost methods or classes is converted again: this version stubs what it can't convert.
++        val old = Properties()
++        val complete = runCatching { meta.inputStream().use(old::load) }.isSuccess &&
++            old.getProperty("failedMethods") == "0" && old.getProperty("jvmClasses") == old.getProperty("dexClasses")
++        if (!complete) {
++            previous.deleteRecursively()
++            return null
++        }
+         val building = File(root, "${dir.name}.tmp${System.nanoTime()}")
+         try {
+             check(building.mkdirs()) { "cannot create the conversion cache at $building" }

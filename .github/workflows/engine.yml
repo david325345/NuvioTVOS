@@ -69,6 +69,22 @@ jobs:
           diff <(ls ../assets/engine) <(ls "$out") || { echo "::error::the jars differ from SkyStream's"; exit 1; }
           echo "::notice::engine: $(ls "$out" | wc -l) jars, $(du -sh "$out" | cut -f1), patches: $(ls "$GITHUB_WORKSPACE"/engine/patches | tr '\n' ' ')"
 
+      - name: Converter check (the big extensions, in an Apple TV's heap)
+        run: |
+          set -euo pipefail
+          check="$RUNNER_TEMP/check"
+          mkdir -p "$check/plugins"
+          for name in StreamPlay CineStream; do
+            url=$(python3 -c 'import json, sys; print([t["url"] for t in json.load(open("app/Sources/Tests.json")) if t["name"] == sys.argv[1]][0])' "$name")
+            curl -sfL -o "$check/plugins/$name.cs3" "$url"
+          done
+          javac -d "$check/tool" -cp "out/engine/*" engine/tools/Convert.java
+          for name in StreamPlay CineStream; do
+            java -Xmx512m -cp "$check/tool:out/engine/*" Convert "$check/plugins/$name.cs3" "$check/cache" 2> "$check/$name.err" \
+              | tee -a "$check/notes.txt" || { tail -20 "$check/$name.err"; exit 1; }
+          done
+          while read -r line; do echo "::notice::${line:0:900}"; done < "$check/notes.txt"
+
       - uses: actions/upload-artifact@v4
         with:
           name: cs3-engine
