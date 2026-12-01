@@ -20212,8 +20212,8 @@ private struct PluginsSettingsSection: View {
                 SettingsTextFieldRow(
                     title: L10n.string("tvos_settings_plugin_repository_url", fallback: "Repository URL"),
                     subtitle: addStatus ?? L10n.string(
-                        "tvos_settings_plugin_repository_url_subtitle",
-                        fallback: "Paste the link to a plugin manifest.json — a GitHub link works too"
+                        "tvos_settings_plugin_repository_url_subtitle_cs3",
+                        fallback: "Paste the link to a plugin manifest.json — a GitHub link works too — or to a CloudStream repository (repo.json, plugins.json)"
                     ),
                     placeholder: isAdding
                         ? L10n.string("tvos_settings_plugin_adding", fallback: "Adding…")
@@ -20281,6 +20281,10 @@ private struct PluginsSettingsSection: View {
                 }
             }
 
+            if store.state.repositories.contains(where: { $0.cloudStream == true }) {
+                CS3SettingsGroup(accentColor: accentColor)
+            }
+
             ForEach(Array(store.state.repositories.enumerated()), id: \.element.id) { index, repository in
                 SettingsGroup(title: repository.name, subtitle: subtitle(for: repository)) {
                     HStack(spacing: 14) {
@@ -20308,18 +20312,20 @@ private struct PluginsSettingsSection: View {
                         }
                     }
 
-                    SettingsToggleRow(
-                        title: L10n.string("tvos_settings_plugin_developer_mode", fallback: "Developer Mode"),
-                        subtitle: L10n.string(
-                            "tvos_settings_plugin_developer_mode_subtitle",
-                            fallback: "Download the providers' code again before every search, so changes show without updating the repository"
-                        ),
-                        isOn: Binding(
-                            get: { repository.alwaysReload == true },
-                            set: { store.setAlwaysReload(repository.manifestURL, enabled: $0) }
-                        ),
-                        accentColor: accentColor
-                    )
+                    if repository.cloudStream != true {
+                        SettingsToggleRow(
+                            title: L10n.string("tvos_settings_plugin_developer_mode", fallback: "Developer Mode"),
+                            subtitle: L10n.string(
+                                "tvos_settings_plugin_developer_mode_subtitle",
+                                fallback: "Download the providers' code again before every search, so changes show without updating the repository"
+                            ),
+                            isOn: Binding(
+                                get: { repository.alwaysReload == true },
+                                set: { store.setAlwaysReload(repository.manifestURL, enabled: $0) }
+                            ),
+                            accentColor: accentColor
+                        )
+                    }
 
                     ForEach(store.state.scrapers.filter { $0.repositoryURL == repository.manifestURL }) { scraper in
                         PluginScraperSettingsRow(
@@ -20364,6 +20370,7 @@ private struct PluginsSettingsSection: View {
         var parts: [String] = []
         if let version = repository.version, !version.isEmpty { parts.append("v\(version)") }
         if let author = repository.author, !author.isEmpty { parts.append(author) }
+        if repository.cloudStream == true { parts.append("CloudStream") }
         parts.append(settingsCountSummary(repository.scraperCount, singular: "provider", plural: "providers"))
         var text = parts.joined(separator: " · ")
         if let description = repository.description, !description.isEmpty { text += "\n" + description }
@@ -20447,7 +20454,8 @@ private struct PluginScraperSettingsRow: View {
             .entryLockable()
             .disabled(!scraper.manifestEnabled)
 
-            AddonReorderButton(systemImage: "gearshape", disabled: false, action: onSettings)
+            // A CloudStream extension's own settings screen isn't shown on Apple TV.
+            AddonReorderButton(systemImage: "gearshape", disabled: scraper.cs3 != nil, action: onSettings)
             AddonReorderButton(systemImage: "play.circle", disabled: false, action: onTest)
             AddonReorderButton(systemImage: "doc.text.magnifyingglass", disabled: false, action: onLogs)
         }
@@ -20466,6 +20474,12 @@ private struct PluginScraperSettingsRow: View {
         }
         if scraper.throughAIO == true {
             parts.insert("Through AIOStreams", at: 0)
+        }
+        if let info = scraper.cs3 {
+            parts.insert(info.loadedVersion == info.fileVersion ? "CloudStream · ready" : "CloudStream", at: 0)
+            if info.status == 3 { parts.append("Beta") }
+            if info.status == 0 { parts.append("Down") }
+            if let error = info.lastError { parts.append("✕ " + error) }
         }
         return parts.joined(separator: " · ")
     }
@@ -20492,6 +20506,58 @@ private struct PluginScraperSettingsRow: View {
         Image(systemName: "puzzlepiece.extension")
             .font(.system(size: 26))
             .foregroundColor(isActive ? accentColor : .white.opacity(0.38))
+    }
+}
+
+/// CS3Bridge: the runtime CloudStream extensions run in (downloaded once) and its log.
+private struct CS3SettingsGroup: View {
+    let accentColor: Color
+
+    @ObservedObject private var runtime = CS3Runtime.shared
+    @State private var showingLog = false
+    @State private var message: String?
+
+    var body: some View {
+        SettingsGroup(
+            title: L10n.string("cs3_settings_title", fallback: "CloudStream Plugins (Beta)"),
+            subtitle: L10n.string(
+                "cs3_settings_subtitle",
+                fallback: "CloudStream extensions run on this Apple TV. Turning one on downloads it and converts it for Apple TV once (up to a few minutes for big ones); they need CloudStream support, a one-time download of about 35 MB. They give streams for any title, and their own catalogs, search and details."
+            )
+        ) {
+            SettingsActionRow(
+                title: L10n.string("cs3_settings_runtime", fallback: "CloudStream Support"),
+                subtitle: message ?? runtime.statusText,
+                value: runtime.isReady
+                    ? L10n.string("cs3_settings_runtime_remove", fallback: "Remove")
+                    : L10n.string("cs3_settings_runtime_download", fallback: "Download"),
+                accentColor: accentColor
+            ) {
+                if runtime.isReady {
+                    message = runtime.remove()
+                        ? nil
+                        : L10n.string("cs3_settings_runtime_removed_later", fallback: "Removed when Nuvio starts the next time")
+                } else {
+                    message = nil
+                    Task { @MainActor in try? await runtime.install() }
+                }
+            }
+            SettingsActionRow(
+                title: L10n.string("cs3_settings_log", fallback: "CloudStream Log"),
+                subtitle: L10n.string(
+                    "cs3_settings_log_subtitle",
+                    fallback: "What the extensions, the engine and its browser did; also at /cs3 of the setup page on a computer"
+                ),
+                value: L10n.string("cs3_settings_log_action", fallback: "Show"),
+                accentColor: accentColor
+            ) {
+                showingLog = true
+            }
+        }
+        .sheet(isPresented: $showingLog) {
+            CS3LogSheet()
+                .modifier(ClearPresentationBackgroundIfAvailable())
+        }
     }
 }
 

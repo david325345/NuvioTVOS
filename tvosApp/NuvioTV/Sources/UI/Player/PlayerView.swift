@@ -203,6 +203,8 @@ struct PlayerView: View {
         layersWithRemoteCommands
             .onAppear {
                 refreshNextEpisodeSpoilerEligibility()
+                // CloudStream extensions make room for the video (CS3Bridge).
+                CS3Runtime.shared.releaseMemoryForPlayback()
             }
             .onChange(of: revealNextEpisodeSpoilers) { _, _ in
                 refreshNextEpisodeSpoilerEligibility()

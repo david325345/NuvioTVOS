@@ -1,0 +1,224 @@
+import CryptoKit
+import Foundation
+
+/// The CloudStream extensions the engine has loaded: their .cs3 files (downloaded when
+/// needed), their conversion (once per file version, with the full-screen overlay) and the
+/// calls that go to their providers.
+///
+/// One extension loads at a time, so a conversion has the Apple TV to itself.
+@MainActor
+final class CS3Plugins {
+    static let shared = CS3Plugins()
+
+    /// A provider of a loaded extension, as the engine describes it.
+    struct Provider: Sendable, Equatable {
+        let name: String
+        let hasMainPage: Bool
+        let sections: [String]
+        let types: [String]
+        let lang: String?
+        let tmdb: Bool
+    }
+
+    struct Loaded: Sendable {
+        let path: String
+        let providers: [Provider]
+
+        var main: Provider? { providers.first }
+    }
+
+    private var loaded: [String: Loaded] = [:]
+    private var loading: [String: Task<Loaded, Error>] = [:]
+    private let gate = CS3Gate()
+
+    // MARK: - Loading
+
+    /// Loads the extension (downloading and converting it when needed) and returns its
+    /// providers. Concurrent callers wait for the same load.
+    func ensureLoaded(_ scraper: PluginScraperRecord) async throws -> Loaded {
+        if let current = loaded[scraper.id], current.path == Self.file(for: scraper).path {
+            return current
+        }
+        if let task = loading[scraper.id] { return try await task.value }
+        let task = Task { @MainActor in try await self.load(scraper) }
+        loading[scraper.id] = task
+        defer { loading[scraper.id] = nil }
+        return try await task.value
+    }
+
+    private func load(_ scraper: PluginScraperRecord) async throws -> Loaded {
+        guard let info = scraper.cs3 else { throw CS3Error("Not a CloudStream extension.") }
+        await gate.enter()
+        defer { Task { await self.gate.leave() } }
+        let file = Self.file(for: scraper)
+        do {
+            if !FileManager.default.fileExists(atPath: file.path) {
+                guard let url = CS3Repository.url(info.fileURL) else { throw CS3Error("The extension's address is not valid.") }
+                CS3Log.shared.add("\(scraper.name): downloading \(info.fileURL)", scraperID: scraper.id)
+                try FileManager.default.createDirectory(at: CS3Runtime.pluginsFolder, withIntermediateDirectories: true)
+                // Earlier versions of the same extension go.
+                Self.removeFiles(of: scraper, except: file)
+                _ = try await CS3Download.file(from: url, to: file, timeout: 60)
+            }
+            let runtime = CS3Runtime.shared
+            runtime.noteFile(file.path, name: scraper.name)
+            let started = Date()
+            let result = try await runtime.call("loadPlugin", ["path": file.path, "url": info.fileURL], timeout: 1_800)
+            let providers = Self.providers(result["providers"])
+            guard !providers.isEmpty else { throw CS3Error("The extension registered no provider.") }
+            let notes = result["notes"] as? [String: Any] ?? [:]
+            let cached = (notes["cached"] as? Bool) == true
+            let stubbed = (notes["stubbedMethods"] as? [Any])?.count ?? 0
+            CS3Log.shared.add(
+                String(format: "%@: loaded in %.1f s%@ · %@%@", scraper.name, Date().timeIntervalSince(started),
+                       cached ? " (converted earlier)" : "",
+                       providers.map(\.name).joined(separator: ", "),
+                       stubbed > 0 ? " · \(stubbed) method(s) too big to convert" : ""),
+                scraperID: scraper.id
+            )
+            let loaded = Loaded(path: file.path, providers: providers)
+            self.loaded[scraper.id] = loaded
+            PluginStore.shared.updateCS3Info(scraper.id) { info in
+                guard let main = providers.first else { return }
+                info.provider = main.name
+                info.hasMainPage = main.hasMainPage
+                info.sections = main.sections
+                info.tmdb = main.tmdb
+                info.lang = main.lang
+                info.loadedVersion = info.fileVersion
+                info.lastError = nil
+            }
+            return loaded
+        } catch {
+            CS3Log.shared.add("\(scraper.name): \(error.localizedDescription)", scraperID: scraper.id, level: .error)
+            PluginStore.shared.updateCS3Info(scraper.id) { info in
+                info.lastError = error.localizedDescription
+            }
+            throw error
+        }
+    }
+
+    /// Settings turned the extension on: it is downloaded and converted now, with the
+    /// overlay, so the first search doesn't wait for it. A failure turns it off again.
+    func prepare(_ scraperID: String) {
+        Task { @MainActor in
+            guard let scraper = PluginStore.shared.scraper(id: scraperID), scraper.cs3 != nil else { return }
+            do {
+                _ = try await self.ensureLoaded(scraper)
+            } catch {
+                PluginStore.shared.setScraperEnabled(scraperID, enabled: false)
+            }
+        }
+    }
+
+    /// Unloads every extension (before playback, on a memory warning). They load again
+    /// from the engine's conversions when needed.
+    @discardableResult
+    func unloadAll() async -> Int {
+        let current = Array(loaded.values)
+        loaded.removeAll()
+        guard CS3Runtime.shared.engineRunning else { return 0 }
+        for plugin in current {
+            _ = try? await CS3Runtime.shared.call("unloadPlugin", ["path": plugin.path], timeout: 30)
+        }
+        return current.count
+    }
+
+    /// The extension was turned off or its repository went.
+    func unload(_ scraperID: String) {
+        guard let plugin = loaded.removeValue(forKey: scraperID), CS3Runtime.shared.engineRunning else { return }
+        Task { @MainActor in
+            _ = try? await CS3Runtime.shared.call("unloadPlugin", ["path": plugin.path], timeout: 30)
+        }
+    }
+
+    /// Its repository went: the extension and its files.
+    func remove(_ scraper: PluginScraperRecord) {
+        unload(scraper.id)
+        Self.removeFiles(of: scraper, except: nil)
+    }
+
+    // MARK: - Calls
+
+    /// A call to the extension's main provider (`mainPage`, `search`, `load`, `loadLinks`):
+    /// `provider` and `plugin` are added.
+    func call(
+        _ scraper: PluginScraperRecord,
+        _ method: String,
+        _ params: [String: Any],
+        timeout: TimeInterval
+    ) async throws -> [String: Any] {
+        let plugin = try await ensureLoaded(scraper)
+        guard let provider = plugin.main else { throw CS3Error("The extension has no provider.") }
+        var full = params
+        full["provider"] = provider.name
+        full["plugin"] = plugin.path
+        do {
+            return try await CS3Runtime.shared.call(method, full, timeout: timeout)
+        } catch let error as CS3Error where error.message.contains("no loaded provider") {
+            // Unloaded meanwhile (playback, memory): once more.
+            loaded[scraper.id] = nil
+            let again = try await ensureLoaded(scraper)
+            full["plugin"] = again.path
+            return try await CS3Runtime.shared.call(method, full, timeout: timeout)
+        }
+    }
+
+    // MARK: - Files
+
+    /// Where the extension's file is kept: one name per file version, so the engine's
+    /// conversion of an older version isn't taken for it.
+    static func file(for scraper: PluginScraperRecord) -> URL {
+        let version = scraper.cs3?.fileVersion ?? 0
+        return CS3Runtime.pluginsFolder.appendingPathComponent("\(fileStem(scraper.id))-v\(version).cs3")
+    }
+
+    private static func fileStem(_ scraperID: String) -> String {
+        SHA256.hash(data: Data(scraperID.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func removeFiles(of scraper: PluginScraperRecord, except keep: URL?) {
+        let folder = CS3Runtime.pluginsFolder
+        let stem = fileStem(scraper.id) + "-v"
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            where name.hasPrefix(stem) && name != keep?.lastPathComponent {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
+    }
+
+    static func providers(_ value: Any?) -> [Provider] {
+        ((value as? [Any]) ?? []).compactMap { raw in
+            guard let object = raw as? [String: Any], let name = object["name"] as? String else { return nil }
+            return Provider(
+                name: name,
+                hasMainPage: (object["hasMainPage"] as? Bool) ?? false,
+                sections: (object["sections"] as? [Any])?.compactMap { $0 as? String } ?? [],
+                types: (object["types"] as? [Any])?.compactMap { $0 as? String } ?? [],
+                lang: object["lang"] as? String,
+                tmdb: (object["tmdb"] as? Bool) ?? false
+            )
+        }
+    }
+}
+
+/// One at a time: callers wait in order.
+actor CS3Gate {
+    private var busy = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func enter() async {
+        if !busy {
+            busy = true
+            return
+        }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func leave() {
+        if waiting.isEmpty {
+            busy = false
+        } else {
+            waiting.removeFirst().resume()
+        }
+    }
+}

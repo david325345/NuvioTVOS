@@ -8,6 +8,28 @@ enum PluginWebAPI {
     typealias Request = PluginHTTPServerCore.Request
     typealias Response = PluginHTTPServerCore.Response
 
+    /// The CloudStream log as a page that reloads itself every 5 s.
+    static func cs3Page() -> String {
+        func escaped(_ text: String) -> String {
+            text.replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+        }
+        let activity = CS3Runtime.shared.activity.map { "\($0.title) — \($0.detail)" } ?? ""
+        let lines = CS3Log.shared.recent(1_500).reversed().joined(separator: "\n")
+        return """
+        <!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="5">
+        <title>Nuvio · CloudStream log</title>
+        <style>body{background:#111;color:#ddd;font:14px/1.45 -apple-system,Segoe UI,sans-serif;margin:24px}
+        h1{font-size:20px;margin:0 0 6px}pre{white-space:pre-wrap;font:12px/1.5 ui-monospace,Consolas,monospace}
+        .muted{color:#999}a{color:#8ab4ff}</style></head><body>
+        <h1>CloudStream (CS3Bridge)</h1>
+        <div class="muted">\(escaped(CS3Runtime.shared.statusText)) · \(CS3MemoryUsedMB()) MB used by Nuvio\(activity.isEmpty ? "" : " · " + escaped(activity))</div>
+        <p><a href="cs3/log.txt">log.txt</a> · newest first, reloads every 5 s</p>
+        <pre>\(escaped(lines))</pre></body></html>
+        """
+    }
+
     static func handle(_ request: Request) async -> Response {
         // A provider's own configuration page ("Configure").
         if request.path.hasPrefix("/plugin/") {
@@ -27,6 +49,13 @@ enum PluginWebAPI {
 
         case ("GET", "/api/state"):
             return .json(state())
+
+        // CS3Bridge (CloudStream extensions): the runtime's state and the log.
+        case ("GET", "/cs3"), ("GET", "/cs3/"):
+            return Response(status: 200, contentType: "text/html; charset=utf-8", body: Data(cs3Page().utf8))
+
+        case ("GET", "/cs3/log.txt"):
+            return Response(status: 200, contentType: "text/plain; charset=utf-8", body: Data(CS3Log.shared.text.utf8))
 
         case ("POST", "/api/plugins-enabled"):
             store.setPluginsEnabled((body["enabled"] as? Bool) ?? true)
