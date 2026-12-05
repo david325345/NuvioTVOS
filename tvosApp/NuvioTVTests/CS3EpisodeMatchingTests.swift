@@ -92,4 +92,30 @@ final class CS3EpisodeMatchingTests: XCTestCase {
         ])
         XCTAssertEqual(cinemeta, [1: .init(episodes: 2, year: 2021), 2: .init(episodes: 1, year: 2024)])
     }
+
+    // MARK: AniList entries (CS3AniList)
+
+    func testTheAniListEntrysOwnSeasonPageIsTaken() {
+        let items = [item(romaji, "https://site/s1"), item("\(romaji) Season 2", "https://site/s2")]
+        let names = ["\(romaji) 2nd", "\(english) Season 2"]
+        XCTAssertEqual(CS3AniList.closestPage(items, names: names)?.url, "https://site/s2")
+        XCTAssertNil(CS3AniList.closestPage([items[0]], names: names), "the first season's page is not the second's")
+        XCTAssertEqual(CS3AniList.closestPage(items, names: [romaji, english])?.url, "https://site/s1")
+    }
+
+    func testAnArcNamedSeasonIsFoundByItsName() {
+        let items = [item("Kimetsu no Yaiba", "https://site/s1"), item("Kimetsu no Yaiba: Yuukaku-hen Sub Indo", "https://site/arc")]
+        let names = ["Kimetsu no Yaiba: Yuukaku-hen", "Demon Slayer: Kimetsu no Yaiba Entertainment District Arc"]
+        XCTAssertEqual(CS3AniList.closestPage(items, names: names)?.url, "https://site/arc")
+    }
+
+    func testSeasonsAndPartsInNames() {
+        XCTAssertEqual(CS3AniList.seasonNumber("Shingeki no Kyojin 3 Part 2"), 3)
+        XCTAssertEqual(CS3AniList.partNumber("Shingeki no Kyojin 3 Part 2"), 2)
+        XCTAssertEqual(CS3AniList.seasonNumber("Jujutsu Kaisen 2nd Season"), 2)
+        XCTAssertEqual(CS3AniList.seasonNumber("\(romaji) 2nd"), 2)
+        XCTAssertEqual(CS3AniList.seasonNumber("Shingeki no Kyojin: The Final Season"), 1)
+        XCTAssertEqual(CS3AniList.partNumber("Kimetsu no Yaiba"), 1)
+        XCTAssertEqual(CS3AniList.plainName("Kimetsu no Yaiba: Yuukaku-hen (2021) Sub Indo"), "kimetsu no yaiba yuukaku hen")
+    }
 }

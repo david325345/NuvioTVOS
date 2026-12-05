@@ -129,6 +129,12 @@ enum CS3Streams {
             throw Miss(message: "the TMDB title \(numeric) gave nothing to play")
         }
 
+        // Anime extensions: the AniList entry's page and its own episode number first.
+        if !isMovie, CS3AniList.isAnimeExtension(provider), let anime = await CS3AniList.episode(videoID: videoID),
+           let links = try await viaAniList(scraper, anime: anime, videoID: videoID) {
+            return links
+        }
+
         // Anime sites keep each season on its own page, so a series' match is remembered per season.
         let seasonKey = isMovie ? "" : "|s\(season.map(String.init) ?? "-")"
         let cacheKey = "\(scraper.id)|\(tmdbID ?? request.imdbID ?? videoID)|\(isMovie)\(seasonKey)"
@@ -180,6 +186,40 @@ enum CS3Streams {
         }
         let how = number != askedEpisode ? " (counted through TMDB's seasons)" : ""
         CS3Log.shared.add("\(scraper.name): S\(askedSeason)E\(askedEpisode) → episode \(number) of “\(match.name)”\(how)", scraperID: scraper.id)
+        return try await loadLinks(scraper, data: data)
+    }
+
+    /// The AniList entry's page by the entry's names, and on it the entry's own episode number
+    /// (`CS3AniList`). Nil when the site has neither, so the search goes on by TMDB's names.
+    static func viaAniList(_ scraper: PluginScraperRecord, anime: CS3AniList.Episode, videoID: String) async throws -> Links? {
+        let key = "\(scraper.id)|anilist:\(anime.entryID)"
+        let match: Match
+        switch await CS3MatchCache.shared.get(key) {
+        case .found(let known)?:
+            match = known
+        case .missed?:
+            return nil
+        case nil:
+            let names = await CS3AniList.names(of: anime.entryID)
+            guard let first = names.first else { return nil }
+            let search = try await searchNames(scraper, names: names) { items in
+                CS3AniList.closestPage(items, names: names)
+            }
+            guard let picked = search.match else {
+                if search.answered { await CS3MatchCache.shared.setMissed(key) }
+                CS3Log.shared.add("\(scraper.name): AniList “\(first)” isn't on the site, by TMDB's names next", scraperID: scraper.id)
+                return nil
+            }
+            CS3Log.shared.add("\(scraper.name): AniList “\(first)” → “\(picked.name)” \(picked.url)", scraperID: scraper.id)
+            match = picked
+            await CS3MatchCache.shared.set(key, picked)
+        }
+        let details = try await CS3Addon.load(scraper, url: match.url)
+        guard let data = seasonlessLinkData(details, number: anime.episode) else {
+            CS3Log.shared.add("\(scraper.name): no episode \(anime.episode) on “\(match.name)”, by TMDB's names next", scraperID: scraper.id)
+            return nil
+        }
+        CS3Log.shared.add("\(scraper.name): \(videoID) → AniList \(anime.entryID) episode \(anime.episode) of “\(match.name)”", scraperID: scraper.id)
         return try await loadLinks(scraper, data: data)
     }
 
@@ -297,17 +337,26 @@ enum CS3Streams {
     /// first one's results hold no match: an anime site may answer an English name with other
     /// titles and know this one only by its Japanese name.
     static func findTitle(_ scraper: PluginScraperRecord, titles: CS3Titles, isMovie: Bool, season: Int? = nil) async throws -> TitleSearch {
-        guard let primary = titles.names.first else { return TitleSearch() }
         let seasonYear = season.flatMap { titles.seasons[$0]?.year }
+        return try await searchNames(scraper, names: titles.names) { items in
+            bestMatch(items, titles: titles.names, year: titles.year, isMovie: isMovie, season: season, seasonYear: seasonYear)
+        }
+    }
+
+    /// Searches by `names` in that order (the first, its simpler form, then the others at
+    /// once) until `pick` finds a match among all the results so far.
+    static func searchNames(
+        _ scraper: PluginScraperRecord,
+        names: [String],
+        pick: ([CS3SearchItem]) -> Match?
+    ) async throws -> TitleSearch {
+        guard let primary = names.first else { return TitleSearch() }
         var items: [CS3SearchItem] = []
         var seen: Set<String> = []
         var answered = false
         func add(_ outcome: SearchOutcome) {
             if outcome.error == nil { answered = true }
             for item in outcome.items where seen.insert(item.url).inserted { items.append(item) }
-        }
-        func best() -> Match? {
-            bestMatch(items, titles: titles.names, year: titles.year, isMovie: isMovie, season: season, seasonYear: seasonYear)
         }
 
         // A search swallows its errors, a stop for a video included: asked after each step.
@@ -316,10 +365,10 @@ enum CS3Streams {
         if first.stop {
             if first.items.isEmpty, let error = first.error { throw CS3Error(error) }
             add(first)
-            return TitleSearch(match: best(), answered: answered)
+            return TitleSearch(match: pick(items), answered: answered)
         }
         add(first)
-        if let match = best() { return TitleSearch(match: match, answered: true) }
+        if let match = pick(items) { return TitleSearch(match: match, answered: true) }
 
         if primary.range(of: "[:\\-–—]", options: .regularExpression) != nil {
             let simplified = primary
@@ -328,10 +377,10 @@ enum CS3Streams {
                 .trimmingCharacters(in: .whitespaces)
             add(await trySearch(scraper, simplified))
             try await CS3Work.checkStillWanted()
-            if let match = best() { return TitleSearch(match: match, answered: true) }
+            if let match = pick(items) { return TitleSearch(match: match, answered: true) }
         }
 
-        let others = Array(titles.names.dropFirst())
+        let others = Array(names.dropFirst())
         if !others.isEmpty {
             let results = await withTaskGroup(of: (Int, SearchOutcome).self, returning: [(Int, SearchOutcome)].self) { group in
                 for (index, name) in others.enumerated() {
@@ -344,7 +393,7 @@ enum CS3Streams {
             for (_, outcome) in results { add(outcome) }
             try await CS3Work.checkStillWanted()
         }
-        return TitleSearch(match: best(), answered: answered)
+        return TitleSearch(match: pick(items), answered: answered)
     }
 
     struct SearchOutcome: Sendable {
