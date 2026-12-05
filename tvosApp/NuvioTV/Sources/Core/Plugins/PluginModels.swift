@@ -373,6 +373,8 @@ struct CS3PluginInfo: Codable, Equatable {
     /// A TmdbProvider (StreamPlay and its kind): loads a title from its TMDB id.
     var tmdb: Bool?
     var lang: String?
+    /// Whether the extension has a settings screen of its own (known once the engine has loaded it).
+    var hasSettings: Bool?
     /// The file version the engine last loaded.
     var loadedVersion: Int?
     /// Why the last load failed, until one succeeds.

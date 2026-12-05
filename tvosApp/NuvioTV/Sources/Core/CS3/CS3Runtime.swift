@@ -340,6 +340,11 @@ final class CS3Runtime: ObservableObject {
         fileNames[path] = name
     }
 
+    /// The extension's name for its file, once it has been loaded.
+    func fileName(_ path: String) -> String? {
+        fileNames[path]
+    }
+
     // MARK: - Events
 
     private func handleEvent(_ raw: String) {
@@ -361,6 +366,8 @@ final class CS3Runtime: ObservableObject {
             }
             return
         }
+        // Extension screens (a plugin's own settings) and what extensions show or say on them.
+        if CS3Screens.shared.handle(event) { return }
         if web?.handleEvent(event) == true {
             log("web: \(event["op"] ?? "solve") \(String(describing: event["url"] ?? "").prefix(140))")
             return

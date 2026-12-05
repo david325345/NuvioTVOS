@@ -73,31 +73,7 @@ final class CS3Plugins {
             )
             let started = Date()
             let result = try await runtime.call("loadPlugin", ["path": file.path, "url": info.fileURL], timeout: 1_800)
-            let providers = Self.providers(result["providers"])
-            guard !providers.isEmpty else { throw CS3Error("The extension registered no provider.") }
-            let notes = result["notes"] as? [String: Any] ?? [:]
-            let cached = (notes["cached"] as? Bool) == true
-            let stubbed = (notes["stubbedMethods"] as? [Any])?.count ?? 0
-            CS3Log.shared.add(
-                String(format: "%@: loaded in %.1f s%@ · %@%@", scraper.name, Date().timeIntervalSince(started),
-                       cached ? " (converted earlier)" : "",
-                       providers.map(\.name).joined(separator: ", "),
-                       stubbed > 0 ? " · \(stubbed) method(s) too big to convert" : ""),
-                scraperID: scraper.id
-            )
-            let loaded = Loaded(path: file.path, providers: providers)
-            self.loaded[scraper.id] = loaded
-            PluginStore.shared.updateCS3Info(scraper.id) { info in
-                guard let main = providers.first else { return }
-                info.provider = main.name
-                info.hasMainPage = main.hasMainPage
-                info.sections = main.sections
-                info.tmdb = main.tmdb
-                info.lang = main.lang
-                info.loadedVersion = info.fileVersion
-                info.lastError = nil
-            }
-            return loaded
+            return try record(result, of: scraper, file: file, started: started)
         } catch {
             CS3Log.shared.add("\(scraper.name): \(error.localizedDescription)", scraperID: scraper.id, level: .error)
             PluginStore.shared.updateCS3Info(scraper.id) { info in
@@ -105,6 +81,103 @@ final class CS3Plugins {
             }
             throw error
         }
+    }
+
+    /// What the engine said of a loaded extension: its providers, kept here and in the store, and the log.
+    private func record(_ result: [String: Any], of scraper: PluginScraperRecord, file: URL, started: Date) throws -> Loaded {
+        let providers = Self.providers(result["providers"])
+        guard !providers.isEmpty else { throw CS3Error("The extension registered no provider.") }
+        let notes = result["notes"] as? [String: Any] ?? [:]
+        let cached = (notes["cached"] as? Bool) == true
+        let stubbed = (notes["stubbedMethods"] as? [Any])?.compactMap { $0 as? String } ?? []
+        let hasSettings = (result["hasSettings"] as? Bool) == true
+        CS3Log.shared.add(
+            String(format: "%@: loaded in %.1f s%@ · %@%@%@", scraper.name, Date().timeIntervalSince(started),
+                   cached ? " (converted earlier)" : "",
+                   providers.map(\.name).joined(separator: ", "),
+                   hasSettings ? " · has settings" : "",
+                   stubbed.isEmpty ? "" : " · \(stubbed.count) method(s) too big to convert"),
+            scraperID: scraper.id
+        )
+        if !stubbed.isEmpty {
+            // They throw when called: which of the extension's sources (or extractors) they are tells what's missing.
+            CS3Log.shared.add(
+                "\(scraper.name): not converted (fails if used): " + stubbed.map(Self.describeStubbed).joined(separator: ", "),
+                scraperID: scraper.id,
+                level: .warn
+            )
+        }
+        let loaded = Loaded(path: file.path, providers: providers)
+        self.loaded[scraper.id] = loaded
+        PluginStore.shared.updateCS3Info(scraper.id) { info in
+            guard let main = providers.first else { return }
+            info.provider = main.name
+            info.hasMainPage = main.hasMainPage
+            info.sections = main.sections
+            info.tmdb = main.tmdb
+            info.lang = main.lang
+            info.hasSettings = hasSettings
+            info.loadedVersion = info.fileVersion
+            info.lastError = nil
+        }
+        return loaded
+    }
+
+    /// A method the engine left unconverted, as the log shows it: `Class.method (16412 statements)`.
+    /// The engine names it `com.example.Class.method (too big to convert (16412 statements))`.
+    nonisolated static func describeStubbed(_ entry: String) -> String {
+        var name = entry
+        var why = ""
+        if let open = entry.range(of: " ("), entry.hasSuffix(")") {
+            name = String(entry[..<open.lowerBound])
+            why = String(entry[open.upperBound..<entry.index(before: entry.endIndex)])
+        }
+        // The class and the method, without the package.
+        let parts = name.split(separator: ".")
+        if parts.count > 2 { name = parts.suffix(2).joined(separator: ".") }
+        if let match = why.range(of: #"too big to convert \((\d+) statements\)"#, options: .regularExpression) {
+            let digits = why[match].filter(\.isNumber)
+            why = "\(digits) statements"
+        }
+        return why.isEmpty ? name : "\(name) (\(why))"
+    }
+
+    // MARK: - Its own settings
+
+    /// Opens the extension's settings screen (loading it first when it isn't): the screen's session and the
+    /// extension's file.
+    func openSettings(_ scraper: PluginScraperRecord) async throws -> (session: Int, path: String) {
+        var plugin = try await ensureLoaded(scraper)
+        do {
+            return (try await Self.openSettings(at: plugin.path), plugin.path)
+        } catch let error as CS3Error where error.message.contains("isn't loaded") {
+            // Unloaded meanwhile (playback, memory): once more.
+            loaded[scraper.id] = nil
+            plugin = try await ensureLoaded(scraper)
+            return (try await Self.openSettings(at: plugin.path), plugin.path)
+        }
+    }
+
+    private static func openSettings(at path: String) async throws -> Int {
+        // The engine waits for the main thread (up to 30 s on a busy one) and then 3 s for a window.
+        let result = try await CS3Runtime.shared.call("openSettings", ["path": path], timeout: 45)
+        guard let session = (result["session"] as? NSNumber)?.intValue else {
+            throw CS3Error("The plugin's settings screen did not open.")
+        }
+        return session
+    }
+
+    /// Unloads the extension and loads it again, so its `load()` runs anew and reads what its settings
+    /// screen saved (CloudStream restarts for it).
+    func reload(_ scraper: PluginScraperRecord) async throws {
+        guard let info = scraper.cs3 else { throw CS3Error("Not a CloudStream extension.") }
+        await gate.enter()
+        defer { Task { await self.gate.leave() } }
+        let file = Self.file(for: scraper)
+        let started = Date()
+        loaded[scraper.id] = nil
+        let result = try await CS3Runtime.shared.call("reloadPlugin", ["path": file.path, "url": info.fileURL], timeout: 300)
+        _ = try record(result, of: scraper, file: file, started: started)
     }
 
     /// Settings turned the extension on: it is downloaded and converted now, with the
