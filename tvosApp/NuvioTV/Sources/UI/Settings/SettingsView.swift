@@ -21274,7 +21274,12 @@ private struct CS3NodeView: View {
         if let row = node.toggleRow {
             CS3ToggleRowView(toggle: row.toggle, title: row.title, subtitle: row.subtitle, screen: screen, accentColor: accentColor)
         } else if let tile = node.tappableTile {
-            CS3TapRow(title: tile.title, subtitle: tile.subtitle, accentColor: accentColor, action: click)
+            if inRow && tile.subtitle == nil {
+                // A row's "Save" beside its title: a pill, as a button there.
+                CS3PillButton(title: tile.title, symbol: nil, accentColor: accentColor, action: click)
+            } else {
+                CS3TapRow(title: tile.title, subtitle: tile.subtitle, accentColor: accentColor, action: click)
+            }
         } else if let label = node.tappableImage {
             CS3PillButton(title: label, symbol: CS3UiNode.symbol(for: label) ?? "hand.tap", accentColor: accentColor, action: click)
         } else if node.kind == .row {
@@ -21300,7 +21305,10 @@ private struct CS3NodeView: View {
         case .text:
             if let words = node.words, node.text?.isEmpty == false {
                 if node.tappable {
-                    if inRow {
+                    if let arrow = CS3UiNode.arrowSymbol(words) {
+                        // A page's "‹" back and the like: an icon button.
+                        CS3PillButton(title: "", symbol: arrow, accentColor: accentColor, action: click)
+                    } else if inRow {
                         CS3PillButton(title: words, symbol: nil, accentColor: accentColor, action: click)
                     } else {
                         CS3TapRow(title: words, subtitle: nil, accentColor: accentColor, action: click)

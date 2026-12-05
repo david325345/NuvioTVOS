@@ -66,6 +66,22 @@ final class CS3ScreensTests: XCTestCase {
         XCTAssertEqual(tile.subtitle, "Turn sources on or off")
     }
 
+    func testATilesEmojiLeadsItsTitleAndItsArrowGoes() throws {
+        let card = CS3UiNode(id: 1, kind: .row, tappable: true, children: [
+            CS3UiNode(id: 2, kind: .text, text: "📊"),
+            CS3UiNode(id: 3, kind: .column, children: [
+                CS3UiNode(id: 4, kind: .text, text: "Provider Insights"),
+                CS3UiNode(id: 5, kind: .text, text: "Which providers deliver links")
+            ]),
+            CS3UiNode(id: 6, kind: .text, text: "›")
+        ])
+        let tile = try XCTUnwrap(card.tappableTile)
+        XCTAssertEqual(tile.title, "📊 Provider Insights")
+        XCTAssertEqual(tile.subtitle, "Which providers deliver links")
+        XCTAssertEqual(CS3UiNode.arrowSymbol("‹"), "chevron.left")
+        XCTAssertNil(CS3UiNode.arrowSymbol("Save"))
+    }
+
     func testALabelledPictureIsAnIconButton() {
         let group = CS3UiNode(id: 1, kind: .row, tappable: true, children: [
             CS3UiNode(id: 2, kind: .image, label: "Save and Reload")

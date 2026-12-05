@@ -15,13 +15,13 @@ final class CS3Runtime: ObservableObject {
     static let shared = CS3Runtime()
 
     /// The runtime this build uses: a release of david325345/NuvioTVOS ("CS3Bridge runtime
-    /// for Nuvio", which prints these values). The VM in Vendor/OpenJDKRuntime comes from
-    /// the same release.
+    /// for Nuvio", which prints these values). The VM in Vendor/OpenJDKRuntime is the same
+    /// VM build, from the release that first had it (r1).
     enum Release {
-        static let tag = "cs3-runtime-r2"
-        static let url = URL(string: "https://github.com/david325345/NuvioTVOS/releases/download/cs3-runtime-r2/cs3-runtime.zip")!
-        static let sha256 = "0d6d37329e71b2ff02cb9670fc3825bc041a96b6e9641318214d6f4fbffa293a"
-        static let size: Int64 = 35_555_832
+        static let tag = "cs3-runtime-r3"
+        static let url = URL(string: "https://github.com/david325345/NuvioTVOS/releases/download/cs3-runtime-r3/cs3-runtime.zip")!
+        static let sha256 = "236c5f5c2fe6240bbd342bf711399e4597c6eb9e502b849cead0dda46ba4f9e8"
+        static let size: Int64 = 38_539_735
     }
 
     enum InstallState: Equatable {

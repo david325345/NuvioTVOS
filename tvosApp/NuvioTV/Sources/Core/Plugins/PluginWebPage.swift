@@ -412,9 +412,17 @@ h3.section { margin: 14px 0 4px; font-size: 14px; color: var(--muted); }
       if (c.kind === 'text') { var w = words(c); if (w) texts.push(w); return true; }
       return c.kind === 'image' || c.kind === 'other';
     }
-    if (!(n.children || []).every(readable) || !texts.length) return null;
-    return { title: texts[0], subtitle: texts.length > 1 ? texts[1] : null };
+    if (!(n.children || []).every(readable)) return null;
+    // Marks (an arrow, "›", "▼") go; a leading picture (an emoji, a tick) goes before the title.
+    var words = texts.filter(hasWords);
+    if (!words.length) return null;
+    var title = words[0];
+    if (!hasWords(texts[0]) && isPicture(texts[0])) title = texts[0] + ' ' + title;
+    return { title: title, subtitle: words.length > 1 ? words[1] : null };
   }
+
+  function hasWords(text) { return /[\p{L}\p{N}]/u.test(text); }
+  function isPicture(text) { return /\p{Extended_Pictographic}|[\u2713\u2714\u2611]/u.test(text); }
 
   // A tappable group holding only pictures: its label (or '').
   function tappableImage(n) {
