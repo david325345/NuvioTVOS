@@ -14,7 +14,19 @@ enum CS3Streams {
     static let minTitleSimilarity = 0.5
     static let maxAlternativeTitles = 8
 
+    /// Stops at its next step when a video starts meanwhile (`CS3Work`).
     static func fetchGroup(
+        target: PluginStreamDiscovery.Target,
+        type: String,
+        videoID: String
+    ) async -> AddonStreamGroup {
+        let generation = await CS3Work.current
+        return await CS3Work.$generation.withValue(generation) {
+            await fetchGroupNow(target: target, type: type, videoID: videoID)
+        }
+    }
+
+    private static func fetchGroupNow(
         target: PluginStreamDiscovery.Target,
         type: String,
         videoID: String
@@ -34,6 +46,10 @@ enum CS3Streams {
             CS3Log.shared.add("\(scraper.name): \(streams.count) stream(s) for \(videoID)", scraperID: scraper.id)
             return group(streams, error: nil)
         } catch is CancellationError {
+            return group([], error: nil)
+        } catch is CS3Work.Stopped {
+            // Not remembered as a miss: Refresh in the stream list searches again.
+            CS3Log.shared.add("\(scraper.name): stopped as a video started (\(videoID))", scraperID: scraper.id)
             return group([], error: nil)
         } catch let miss as Miss {
             CS3Log.shared.add("\(scraper.name): \(miss.message) (\(videoID))", scraperID: scraper.id)
@@ -109,6 +125,7 @@ enum CS3Streams {
                     return try await loadLinks(scraper, data: data)
                 }
             }
+            try await CS3Work.checkStillWanted()
             throw Miss(message: "the TMDB title \(numeric) gave nothing to play")
         }
 
@@ -293,7 +310,9 @@ enum CS3Streams {
             bestMatch(items, titles: titles.names, year: titles.year, isMovie: isMovie, season: season, seasonYear: seasonYear)
         }
 
+        // A search swallows its errors, a stop for a video included: asked after each step.
         let first = await trySearch(scraper, primary)
+        try await CS3Work.checkStillWanted()
         if first.stop {
             if first.items.isEmpty, let error = first.error { throw CS3Error(error) }
             add(first)
@@ -308,6 +327,7 @@ enum CS3Streams {
                 .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
                 .trimmingCharacters(in: .whitespaces)
             add(await trySearch(scraper, simplified))
+            try await CS3Work.checkStillWanted()
             if let match = best() { return TitleSearch(match: match, answered: true) }
         }
 
@@ -322,6 +342,7 @@ enum CS3Streams {
                 return collected.sorted { $0.0 < $1.0 }
             }
             for (_, outcome) in results { add(outcome) }
+            try await CS3Work.checkStillWanted()
         }
         return TitleSearch(match: best(), answered: answered)
     }

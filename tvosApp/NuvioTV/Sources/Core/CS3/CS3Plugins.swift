@@ -36,6 +36,8 @@ final class CS3Plugins {
     /// Loads the extension (downloading and converting it when needed) and returns its
     /// providers. Concurrent callers wait for the same load.
     func ensureLoaded(_ scraper: PluginScraperRecord) async throws -> Loaded {
+        // A search begun before a video started doesn't load its plugin again beside it.
+        try CS3Work.checkStillWanted()
         if let current = loaded[scraper.id], current.path == Self.file(for: scraper).path {
             return current
         }
@@ -148,6 +150,7 @@ final class CS3Plugins {
         _ params: [String: Any],
         timeout: TimeInterval
     ) async throws -> [String: Any] {
+        try CS3Work.checkStillWanted()
         let plugin = try await ensureLoaded(scraper)
         guard let provider = plugin.main else { throw CS3Error("The extension has no provider.") }
         var full = params
@@ -220,5 +223,27 @@ actor CS3Gate {
         } else {
             waiting.removeFirst().resume()
         }
+    }
+}
+
+/// CloudStream work for a stream search or a catalog, marked with the number of videos started
+/// when it began (`CS3Runtime.playbackGeneration`). Once a video starts, such work stops at its
+/// next step: calls already in the engine finish, but no further search, page, links or reload
+/// of an unloaded plugin follows; going on beside the video made its start stutter. Work begun
+/// while a video plays (its next episode) goes on.
+enum CS3Work {
+    @TaskLocal static var generation: Int?
+
+    struct Stopped: LocalizedError {
+        var errorDescription: String? { "stopped as a video started" }
+    }
+
+    /// The mark for work starting now.
+    @MainActor
+    static var current: Int { CS3Runtime.shared.playbackGeneration }
+
+    @MainActor
+    static func checkStillWanted() throws {
+        if let started = generation, started != CS3Runtime.shared.playbackGeneration { throw Stopped() }
     }
 }
