@@ -1,0 +1,25 @@
+name: Upstream main tests (fork)
+
+# Fork only: the whole test suite on upstream main, to compare a PR branch's failures with.
+on:
+  push:
+    branches: [main-tests-ci]
+  workflow_dispatch:
+
+jobs:
+  all-tests:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install Tuist
+        run: brew install tuist
+      - name: Generate Xcode project
+        run: tuist generate --path tvosApp --no-open
+      - name: Whole test suite
+        env:
+          NUVIO_TEST_ARTIFACTS: ${{ runner.temp }}/nuvio-tests
+          NUVIO_DERIVED_DATA: ${{ runner.temp }}/NuvioTVDerivedData
+        run: bash scripts/test-tvos.sh
