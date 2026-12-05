@@ -159,6 +159,32 @@ enum PluginWebAPI {
                 "saved": PluginSettingsService.passwordHints(fields: fields, saved: merged)
             ])
 
+        // A CloudStream extension's own settings screen, as the gear opens it on the TV.
+        case ("POST", "/api/cs3/settings/open"):
+            guard let id = body["id"] as? String, let scraper = store.scraper(id: id), scraper.cs3 != nil else {
+                return .error("Unknown provider", status: 404)
+            }
+            return .json(CS3WebSettings.json(CS3WebSettings.open(scraper), since: nil))
+
+        case ("GET", "/api/cs3/settings"):
+            return .json(CS3WebSettings.json(request.query["token"] ?? "", since: request.query["version"].flatMap { Int($0) }))
+
+        case ("POST", "/api/cs3/settings/action"):
+            let token = body["token"] as? String ?? ""
+            if let problem = CS3WebSettings.act(
+                token,
+                node: (body["node"] as? NSNumber)?.intValue,
+                action: body["action"] as? String ?? "",
+                value: body["value"]
+            ) {
+                return .error(problem)
+            }
+            return .json(["ok": true])
+
+        case ("POST", "/api/cs3/settings/leave"):
+            CS3WebSettings.leave(body["token"] as? String ?? "")
+            return .json(["ok": true])
+
         case ("GET", "/api/scrapers/logs"):
             let id = request.query["id"] ?? ""
             let formatter = ISO8601DateFormatter()
@@ -249,6 +275,9 @@ enum PluginWebAPI {
                             "enabled": scraper.enabled,
                             "manifestEnabled": scraper.manifestEnabled,
                             "hasSettings": scraper.hasSettings,
+                            "cs3": scraper.cs3 != nil,
+                            // A CloudStream extension's own screen: known once the engine has loaded it.
+                            "cs3Settings": scraper.cs3.map { $0.hasSettings ?? scraper.enabled } ?? false,
                             "resources": scraper.resources ?? [PluginResources.stream],
                             "logo": scraper.logo ?? "",
                             "configPage": scraper.configPage == true ? "plugin/\(PluginAddonRegistry.key(for: scraper.id))/" : "",

@@ -222,6 +222,10 @@ final class CS3Screen: ObservableObject {
     private(set) var closedError: String?
     /// A toast of the extension's, a link it opened, or why an action failed.
     @Published private(set) var notice: String?
+    /// The windows as the engine sent them, for the page on a computer.
+    private(set) var rawWindows: [Any] = []
+    /// Counts the screen's changes, so the page on a computer redraws only when there's one.
+    private(set) var version = 0
 
     /// Actions the person sent, closing aside: none means nothing to apply after.
     private(set) var actionsSent = 0
@@ -250,11 +254,15 @@ final class CS3Screen: ObservableObject {
     func receive(_ event: [String: Any]) {
         switch event["event"] as? String {
         case "ui":
-            windows = (event["windows"] as? [Any])?.compactMap { CS3UiWindow(json: $0) } ?? []
+            rawWindows = event["windows"] as? [Any] ?? []
+            windows = rawWindows.compactMap { CS3UiWindow(json: $0) }
+            version += 1
         case "uiClosed":
             guard !closed else { return }
             closedError = event["error"] as? String
             windows = []
+            rawWindows = []
+            version += 1
             closedReason = event["reason"] as? String ?? "closed"
             typed?.cancel()
             onEnd?()
@@ -535,5 +543,93 @@ final class CS3SettingsFlow: ObservableObject {
         if PluginStore.shared.scraper(id: scraper.id)?.enabled != true {
             CS3Plugins.shared.unload(scraper.id)
         }
+    }
+}
+
+/// The extension settings screens open on the page on a computer ("Set Up from a Computer"): each one
+/// runs as on the TV (`CS3SettingsFlow`, applied once it closes), and the page asks for its windows
+/// while it's open and sends what the person does.
+@MainActor
+enum CS3WebSettings {
+    private static var flows: [String: (flow: CS3SettingsFlow, opened: Date)] = [:]
+
+    /// Starts opening the extension's settings screen; the page follows it by the returned token.
+    static func open(_ scraper: PluginScraperRecord) -> String {
+        // Ones that ended, or were left open long ago, go.
+        let now = Date()
+        flows = flows.filter { _, entry in
+            switch entry.flow.phase {
+            case .finished, .failed: return now.timeIntervalSince(entry.opened) < 120
+            default: return now.timeIntervalSince(entry.opened) < 3_600
+            }
+        }
+        let token = UUID().uuidString
+        let flow = CS3SettingsFlow(scraper: scraper)
+        flows[token] = (flow, now)
+        Task { @MainActor in await flow.start() }
+        return token
+    }
+
+    static func flow(_ token: String) -> CS3SettingsFlow? {
+        flows[token]?.flow
+    }
+
+    /// What the page shows: the phase, the windows (when they changed since `version`) and any notice.
+    static func json(_ token: String, since version: Int?) -> [String: Any] {
+        guard let flow = flows[token]?.flow else { return ["ok": false, "error": "This settings screen is no longer open."] }
+        var out: [String: Any] = ["ok": true, "token": token, "name": flow.scraper.name]
+        switch flow.phase {
+        case .opening:
+            out["phase"] = "opening"
+        case .open:
+            out["phase"] = "open"
+        case .applying:
+            out["phase"] = "applying"
+        case .finished(let applied, let problem):
+            out["phase"] = "finished"
+            out["applied"] = applied
+            out["problem"] = problem.map { $0 as Any } ?? NSNull()
+        case .failed(let message):
+            out["phase"] = "failed"
+            out["message"] = message
+        }
+        if let screen = flow.screen {
+            out["version"] = screen.version
+            if version != screen.version { out["windows"] = screen.rawWindows }
+            out["notice"] = screen.notice ?? ""
+        }
+        if let activity = CS3Runtime.shared.activity {
+            out["activity"] = "\(activity.title) — \(activity.detail)"
+        }
+        return out
+    }
+
+    private static let actions: Set<String> = ["click", "longClick", "check", "text", "submit", "select", "slide"]
+
+    /// An action of the person's on the page: `close` closes the top window (Back), `done` the whole screen.
+    static func act(_ token: String, node: Int?, action: String, value: Any?) -> String? {
+        guard let flow = flows[token]?.flow else { return "This settings screen is no longer open." }
+        guard let screen = flow.screen, !screen.closed else { return nil }
+        switch action {
+        case "close":
+            screen.back()
+        case "done":
+            screen.forceClose()
+        case _ where actions.contains(action):
+            guard let node else { return "Missing node" }
+            if action == "text" {
+                screen.type(node, value as? String ?? "")
+            } else {
+                screen.act(node, action, value is NSNull ? nil : value)
+            }
+        default:
+            return "Unknown action"
+        }
+        return nil
+    }
+
+    /// The page went: its screen closes (what was changed applies).
+    static func leave(_ token: String) {
+        flows[token]?.flow.leave()
     }
 }
