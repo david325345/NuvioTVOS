@@ -414,11 +414,11 @@ h3.section { margin: 14px 0 4px; font-size: 14px; color: var(--muted); }
     }
     if (!(n.children || []).every(readable)) return null;
     // Marks (an arrow, "›", "▼") go; a leading picture (an emoji, a tick) goes before the title.
-    var words = texts.filter(hasWords);
-    if (!words.length) return null;
-    var title = words[0];
+    var meaningful = texts.filter(hasWords);
+    if (!meaningful.length) return null;
+    var title = meaningful[0];
     if (!hasWords(texts[0]) && isPicture(texts[0])) title = texts[0] + ' ' + title;
-    return { title: title, subtitle: words.length > 1 ? words[1] : null };
+    return { title: title, subtitle: meaningful.length > 1 ? meaningful[1] : null };
   }
 
   function hasWords(text) { return /[\p{L}\p{N}]/u.test(text); }
