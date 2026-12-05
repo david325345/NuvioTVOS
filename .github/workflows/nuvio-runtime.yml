@@ -19,7 +19,7 @@ on:
     paths: [".github/workflows/nuvio-runtime.yml"]
 
 env:
-  RUNTIME_TAG: cs3-runtime-r3
+  RUNTIME_TAG: cs3-runtime-r4
 
 permissions:
   contents: write
