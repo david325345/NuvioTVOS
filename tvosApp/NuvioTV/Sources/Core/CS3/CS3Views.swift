@@ -71,10 +71,22 @@ struct CS3ProgressScreen: View {
                 ))
                 .font(.system(size: 18, weight: .medium))
                 .foregroundColor(.white.opacity(0.4))
+                if activity.cancellable {
+                    // Turning a plugin on: it can be turned off again meanwhile.
+                    Button(L10n.string("cs3_preparing_cancel", fallback: "Cancel and Turn Off")) {
+                        CS3Runtime.shared.cancelPreparing()
+                    }
+                    .focused($cancelFocused)
+                    .padding(.top, 12)
+                }
             }
             .padding(80)
         }
+        .onAppear { cancelFocused = activity.cancellable }
+        .onChange(of: activity.cancellable) { _, cancellable in cancelFocused = cancellable }
     }
+
+    @FocusState private var cancelFocused: Bool
 }
 
 /// The CS3Bridge log (the runtime, the engine, the browser, the extensions).
