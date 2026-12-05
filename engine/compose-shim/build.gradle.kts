@@ -8,9 +8,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.0"
 }
 
+// Android classes the stand-in calls that the engine's Android stand-ins only get later in its build (framework-gen
+// writes them whole from Android's own, Bitmap among them): compiled against here, never shipped.
+val framework: SourceSet by sourceSets.creating
+
 dependencies {
     // The runtime CloudStream's app builds with (Compose Multiplatform 1.12.0 is androidx's 1.12.0 on the JVM): the
     // androidx artifact itself, as JetBrains' only adds one of the same name and no classes.
     api("androidx.compose.runtime:runtime-desktop:1.12.0")
     compileOnly(project(":android-stubs"))
+    compileOnly(framework.output)
 }
