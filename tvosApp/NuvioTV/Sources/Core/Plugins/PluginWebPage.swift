@@ -104,9 +104,6 @@ h3.section { margin: 14px 0 4px; font-size: 14px; color: var(--muted); }
   var state = null;
   var open = {};
   var logTimers = {};
-  // Providers that were on when the page opened: first in their repository (one turned on now moves
-  // there the next time, so a row doesn't jump away from the pointer).
-  var pinned = null;
   // CloudStream settings screens open on this page, by provider.
   var cs3Sessions = {};
 
@@ -138,12 +135,6 @@ h3.section { margin: 14px 0 4px; font-size: 14px; color: var(--muted); }
   function load() {
     return api('state').then(function (result) {
       if (!result.ok) return;
-      if (!pinned) {
-        pinned = {};
-        result.repositories.forEach(function (repo) {
-          repo.scrapers.forEach(function (scraper) { if (scraper.enabled) pinned[scraper.id] = true; });
-        });
-      }
       state = result;
       render();
     });
@@ -193,8 +184,9 @@ h3.section { margin: 14px 0 4px; font-size: 14px; color: var(--muted); }
       status
     ]);
     card.querySelector('input[type=checkbox]').checked = !!repo.developer;
-    var first = repo.scrapers.filter(function (scraper) { return pinned && pinned[scraper.id]; });
-    var rest = repo.scrapers.filter(function (scraper) { return !(pinned && pinned[scraper.id]); });
+    // The providers that are on first: one turned on or off moves there, or back, at once.
+    var first = repo.scrapers.filter(function (scraper) { return scraper.enabled; });
+    var rest = repo.scrapers.filter(function (scraper) { return !scraper.enabled; });
     first.concat(rest).forEach(function (scraper) { card.appendChild(renderScraper(scraper, repo)); });
     return card;
   }
