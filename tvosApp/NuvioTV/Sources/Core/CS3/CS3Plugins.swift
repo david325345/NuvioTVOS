@@ -229,8 +229,9 @@ actor CS3Gate {
 /// CloudStream work for a stream search or a catalog, marked with the number of videos started
 /// when it began (`CS3Runtime.playbackGeneration`). Once a video starts, such work stops at its
 /// next step: calls already in the engine finish, but no further search, page, links or reload
-/// of an unloaded plugin follows; going on beside the video made its start stutter. Work begun
-/// while a video plays (its next episode) goes on.
+/// of an unloaded plugin follows; going on beside the video made its start stutter. A stream
+/// search stopped this way runs again once the player closes. Work begun while a video plays
+/// (its next episode) goes on.
 enum CS3Work {
     @TaskLocal static var generation: Int?
 
@@ -241,6 +242,9 @@ enum CS3Work {
     /// The mark for work starting now.
     @MainActor
     static var current: Int { CS3Runtime.shared.playbackGeneration }
+
+    @MainActor
+    static var videoPlaying: Bool { CS3Runtime.shared.isPlaying }
 
     @MainActor
     static func checkStillWanted() throws {
