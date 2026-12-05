@@ -9,7 +9,8 @@ plugins {
 }
 
 dependencies {
-    // The runtime CloudStream's app builds with (Compose Multiplatform 1.12.0), on the JVM.
-    api("org.jetbrains.compose.runtime:runtime-desktop:1.12.0")
+    // The runtime CloudStream's app builds with (Compose Multiplatform 1.12.0 is androidx's 1.12.0 on the JVM): the
+    // androidx artifact itself, as JetBrains' only adds one of the same name and no classes.
+    api("androidx.compose.runtime:runtime-desktop:1.12.0")
     compileOnly(project(":android-stubs"))
 }
