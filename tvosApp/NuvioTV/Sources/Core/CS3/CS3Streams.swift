@@ -112,12 +112,18 @@ enum CS3Streams {
             throw Miss(message: "the TMDB title \(numeric) gave nothing to play")
         }
 
-        let cacheKey = "\(scraper.id)|\(tmdbID ?? request.imdbID ?? videoID)|\(isMovie)"
-        let url: String
-        if let known = await CS3MatchCache.shared.get(cacheKey) {
-            url = known
-        } else {
-            guard let titles = await CS3Titles.lookup(
+        // Anime sites keep each season on its own page, so a series' match is remembered per season.
+        let seasonKey = isMovie ? "" : "|s\(season.map(String.init) ?? "-")"
+        let cacheKey = "\(scraper.id)|\(tmdbID ?? request.imdbID ?? videoID)|\(isMovie)\(seasonKey)"
+        var titles: CS3Titles?
+        let match: Match
+        switch await CS3MatchCache.shared.get(cacheKey) {
+        case .found(let known)?:
+            match = known
+        case .missed(let minutesAgo)?:
+            throw Miss(message: "no match (searched \(minutesAgo) min ago)")
+        case nil:
+            guard let found = await CS3Titles.lookup(
                 tmdbID: tmdbID,
                 imdbID: request.imdbID,
                 isMovie: isMovie,
@@ -125,18 +131,69 @@ enum CS3Streams {
             ) else {
                 throw Miss(message: "the title's name is unknown (no TMDB or Cinemeta answer)")
             }
-            guard let match = try await findTitle(scraper, titles: titles, isMovie: isMovie) else {
-                throw Miss(message: "no match for “\(titles.names.first ?? "")” (\(titles.year.map(String.init) ?? "?"))")
+            titles = found
+            let search = try await findTitle(scraper, titles: found, isMovie: isMovie, season: season)
+            guard let picked = search.match else {
+                if search.answered { await CS3MatchCache.shared.setMissed(cacheKey) }
+                throw Miss(message: "no match for “\(found.names.first ?? "")” (\(found.year.map(String.init) ?? "?"))")
             }
-            CS3Log.shared.add("\(scraper.name): “\(titles.names.first ?? "")” → “\(match.name)” \(match.url)", scraperID: scraper.id)
-            url = match.url
-            await CS3MatchCache.shared.set(cacheKey, url)
+            let asked = season.map { " S\($0)" } ?? ""
+            CS3Log.shared.add("\(scraper.name): “\(found.names.first ?? "")”\(asked) → “\(picked.name)” \(picked.url)", scraperID: scraper.id)
+            match = picked
+            await CS3MatchCache.shared.set(cacheKey, picked)
         }
-        let details = try await CS3Addon.load(scraper, url: url)
-        guard let data = linkData(details, isMovie: isMovie, season: season, episode: episode) else {
+        let details = try await CS3Addon.load(scraper, url: match.url)
+        if let data = linkData(details, isMovie: isMovie, season: season, episode: episode) {
+            return try await loadLinks(scraper, data: data)
+        }
+        guard !isMovie, let askedSeason = season, let askedEpisode = episode else {
             throw Miss(message: isMovie ? "nothing to play" : "no episode S\(season ?? 0)E\(episode ?? 0)")
         }
+
+        // Anime sites number a page's episodes without a season: the episode as it is on the
+        // season's own page (or the first season's), or counted through the seasons before it.
+        var seasons = titles?.seasons ?? [:]
+        if seasons.isEmpty, match.season == nil, askedSeason > 1 {
+            seasons = await CS3Titles.lookup(tmdbID: tmdbID, imdbID: request.imdbID, isMovie: false, language: provider.lang)?.seasons ?? [:]
+        }
+        let counted = seasonlessNumber(season: askedSeason, episode: askedEpisode, pageSeason: match.season, seasons: seasons)
+        guard let number = counted, let data = seasonlessLinkData(details, number: number) else {
+            let tried = counted.map { $0 != askedEpisode ? ", nor episode \($0) counted through TMDB's seasons" : "" } ?? ""
+            throw Miss(message: "no episode S\(askedSeason)E\(askedEpisode) on “\(match.name)”\(tried)")
+        }
+        let how = number != askedEpisode ? " (counted through TMDB's seasons)" : ""
+        CS3Log.shared.add("\(scraper.name): S\(askedSeason)E\(askedEpisode) → episode \(number) of “\(match.name)”\(how)", scraperID: scraper.id)
         return try await loadLinks(scraper, data: data)
+    }
+
+    /// The episode's number on a page whose episodes have no season (anime sites): as it is on
+    /// a page of that season, or of the first one; on a page with no season of its own for a
+    /// later season, counted through TMDB's seasons before it (Naruto, One Piece). Nil when the
+    /// page is another season's or a count is missing.
+    static func seasonlessNumber(season: Int, episode: Int, pageSeason: Int?, seasons: [Int: CS3Titles.Season]) -> Int? {
+        if let pageSeason { return pageSeason == season ? episode : nil }
+        if season <= 1 { return episode }
+        var before = 0
+        for number in 1..<season {
+            guard let count = seasons[number]?.episodes, count > 0 else { return nil }
+            before += count
+        }
+        return before + episode
+    }
+
+    /// The episode by its number alone, on a page whose episodes don't span seasons.
+    static func seasonlessLinkData(_ details: [String: Any], number: Int) -> [(data: String, label: String?)]? {
+        let list = CS3Addon.episodeList(details)
+        let seasons = Set(list.compactMap { ($0["season"] as? NSNumber)?.intValue })
+        guard seasons.count <= 1 else { return nil }
+        let data = list
+            .filter { ($0["episode"] as? NSNumber)?.intValue == number }
+            .prefix(3)
+            .compactMap { entry -> (data: String, label: String?)? in
+                guard let value = entry["data"] as? String else { return nil }
+                return (data: value, label: entry["dub"] as? String)
+            }
+        return data.isEmpty ? nil : data
     }
 
     /// Season and episode as Android hands them to extensions: an anime tracker's id
@@ -205,42 +262,68 @@ enum CS3Streams {
 
     // MARK: - Search and match
 
-    struct Match {
+    struct Match: Sendable {
         let name: String
         let url: String
+        /// The season the page's name gives ("Season 2", "2nd Season", "II"); nil without one.
+        var season: Int? = nil
+    }
+
+    struct TitleSearch {
+        var match: Match?
+        /// At least one search answered, so a miss means the site hasn't the title.
+        var answered = false
     }
 
     /// Searches by the title's names (the first, its simpler form, then the others at once)
-    /// and picks the best result, as Android does.
-    static func findTitle(_ scraper: PluginScraperRecord, titles: CS3Titles, isMovie: Bool) async throws -> Match? {
-        guard let primary = titles.names.first else { return nil }
-        var outcome = await trySearch(scraper, primary)
-        if outcome.items.isEmpty, !outcome.stop, primary.range(of: "[:\\-–—]", options: .regularExpression) != nil {
+    /// and picks the best result, as Android does. The other names are searched too when the
+    /// first one's results hold no match: an anime site may answer an English name with other
+    /// titles and know this one only by its Japanese name.
+    static func findTitle(_ scraper: PluginScraperRecord, titles: CS3Titles, isMovie: Bool, season: Int? = nil) async throws -> TitleSearch {
+        guard let primary = titles.names.first else { return TitleSearch() }
+        let seasonYear = season.flatMap { titles.seasons[$0]?.year }
+        var items: [CS3SearchItem] = []
+        var seen: Set<String> = []
+        var answered = false
+        func add(_ outcome: SearchOutcome) {
+            if outcome.error == nil { answered = true }
+            for item in outcome.items where seen.insert(item.url).inserted { items.append(item) }
+        }
+        func best() -> Match? {
+            bestMatch(items, titles: titles.names, year: titles.year, isMovie: isMovie, season: season, seasonYear: seasonYear)
+        }
+
+        let first = await trySearch(scraper, primary)
+        if first.stop {
+            if first.items.isEmpty, let error = first.error { throw CS3Error(error) }
+            add(first)
+            return TitleSearch(match: best(), answered: answered)
+        }
+        add(first)
+        if let match = best() { return TitleSearch(match: match, answered: true) }
+
+        if primary.range(of: "[:\\-–—]", options: .regularExpression) != nil {
             let simplified = primary
                 .replacingOccurrences(of: "[:\\-–—]", with: " ", options: .regularExpression)
                 .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
                 .trimmingCharacters(in: .whitespaces)
-            outcome = await trySearch(scraper, simplified)
+            add(await trySearch(scraper, simplified))
+            if let match = best() { return TitleSearch(match: match, answered: true) }
         }
-        if outcome.items.isEmpty, !outcome.stop {
-            let others = Array(titles.names.dropFirst())
-            if !others.isEmpty {
-                let results = await withTaskGroup(of: (Int, SearchOutcome).self, returning: [(Int, SearchOutcome)].self) { group in
-                    for (index, name) in others.enumerated() {
-                        group.addTask { (index, await CS3Streams.trySearch(scraper, name)) }
-                    }
-                    var collected: [(Int, SearchOutcome)] = []
-                    for await item in group { collected.append(item) }
-                    return collected.sorted { $0.0 < $1.0 }
+
+        let others = Array(titles.names.dropFirst())
+        if !others.isEmpty {
+            let results = await withTaskGroup(of: (Int, SearchOutcome).self, returning: [(Int, SearchOutcome)].self) { group in
+                for (index, name) in others.enumerated() {
+                    group.addTask { (index, await CS3Streams.trySearch(scraper, name)) }
                 }
-                if let found = results.first(where: { !$0.1.items.isEmpty }) { outcome = found.1 }
+                var collected: [(Int, SearchOutcome)] = []
+                for await item in group { collected.append(item) }
+                return collected.sorted { $0.0 < $1.0 }
             }
+            for (_, outcome) in results { add(outcome) }
         }
-        if outcome.items.isEmpty {
-            if let error = outcome.error, outcome.stop { throw CS3Error(error) }
-            return nil
-        }
-        return bestMatch(outcome.items, titles: titles.names, year: titles.year, isMovie: isMovie)
+        return TitleSearch(match: best(), answered: answered)
     }
 
     struct SearchOutcome: Sendable {
@@ -266,10 +349,30 @@ enum CS3Streams {
     /// Anime, dorama and donghua sites list everything as these: a near-exact name is needed.
     static let catchAllTvTypes: Set<String> = ["anime", "ova", "asiandrama"]
 
-    static func bestMatch(_ items: [CS3SearchItem], titles: [String], year: Int?, isMovie: Bool) -> Match? {
+    /// The best result by name, year and type. For a series' season, anime sites list every
+    /// season as its own page ("… Season 2", "… 2nd Season", "… II"): the season's page wins,
+    /// with the season's year, a page without a season is the first season or all of them,
+    /// and other seasons' pages are left out.
+    static func bestMatch(
+        _ items: [CS3SearchItem],
+        titles: [String],
+        year: Int?,
+        isMovie: Bool,
+        season: Int? = nil,
+        seasonYear: Int? = nil
+    ) -> Match? {
         var best: (match: Match, score: Double)?
         for item in items {
-            let similarity = titles.map { similarity(item.name, $0) }.max() ?? 0
+            var name = item.name
+            var pageSeason: Int?
+            if !isMovie, let season {
+                if let marker = seasonMarker(item.name, titles: titles) {
+                    if marker.season != season { continue }
+                    pageSeason = marker.season
+                    name = marker.base
+                }
+            }
+            let similarity = titles.map { similarity(name, $0) }.max() ?? 0
             let exact = similarity >= 0.95
             let type = item.type?.lowercased()
             if let type, !exact {
@@ -277,16 +380,62 @@ enum CS3Streams {
                 if !fits { continue }
             }
             if !isMovie, let type, catchAllTvTypes.contains(type), similarity < 0.9 { continue }
-            if let year, let itemYear = item.year, abs(year - itemYear) > 1 { continue }
+            let expectedYear = pageSeason.map { $0 > 1 ? (seasonYear ?? year) : year } ?? year
+            if let expectedYear, let itemYear = item.year, abs(expectedYear - itemYear) > 1 { continue }
             var score = similarity
-            if let year, item.year == year { score += 0.15 }
+            if let expectedYear, item.year == expectedYear { score += 0.15 }
             if let type, isMovie ? movieTypes.contains(type) : tvTypes.contains(type) { score += 0.05 }
+            if let pageSeason, pageSeason > 1 { score += 0.3 }
             guard score >= minTitleSimilarity else { continue }
             if best == nil || score > best!.score {
-                best = (Match(name: item.name, url: item.url), score)
+                best = (Match(name: item.name, url: item.url, season: pageSeason), score)
             }
         }
         return best?.match
+    }
+
+    /// The season a page's name gives and the name without it: "Season 2", "2nd Season",
+    /// "S2", "Temporada 2", a Roman II–IV or a last digit 2–9 ("Oregairu 2"). A number the
+    /// title itself has ("Kaiju No. 8") isn't a season.
+    static func seasonMarker(_ name: String, titles: [String]) -> (season: Int, base: String)? {
+        let lowered = name.lowercased()
+        // The title's own names (TMDB's alternative ones may name a season, "Overlord II").
+        let titleWords = Set(titles.prefix(2).flatMap { words($0) })
+        let patterns: [(pattern: String, ownWord: Bool)] = [
+            ("\\b(?:season|temporada|saison|staffel)\\s*(\\d{1,2})\\b", false),
+            ("\\b(\\d{1,2})(?:st|nd|rd|th)\\s+season\\b", false),
+            ("\\bs(\\d{1,2})\\b", false),
+            ("\\b(ii|iii|iv)\\b", true),
+            ("\\s(\\d)\\s*$", true)
+        ]
+        for (pattern, ownWord) in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                  let found = regex.firstMatch(in: lowered, range: NSRange(lowered.startIndex..., in: lowered)),
+                  let whole = Range(found.range, in: lowered),
+                  let group = Range(found.range(at: 1), in: lowered) else { continue }
+            let token = String(lowered[group])
+            if ownWord, titleWords.contains(token) { continue }
+            let parsed: Int?
+            switch token {
+            case "ii": parsed = 2
+            case "iii": parsed = 3
+            case "iv": parsed = 4
+            default: parsed = Int(token)
+            }
+            guard let number = parsed, number >= (ownWord ? 2 : 1) else { continue }
+            var base = lowered
+            base.replaceSubrange(whole, with: " ")
+            base = base.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: " :-–—,"))
+            return (number, base)
+        }
+        return nil
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
     }
 
     static func similarity(_ first: String, _ second: String) -> Double {
@@ -314,6 +463,7 @@ enum CS3Streams {
             "\\(\\d{4}\\)",
             "\\b\\d{4}\\b",
             "\\b(temporada|season)\\s*\\d+\\b",
+            "\\b\\d{1,2}(st|nd|rd|th)\\s+season\\b",
             "\\b[st]\\d{1,2}\\b",
             "\\b(part|parte)\\s*\\d+\\b",
             "\\b(latino|castellano|subtitulado|sub\\s*espa(ñ|n)ol|espa(ñ|n)ol|dual|vose|vostfr|subbed|dubbed)\\b",
@@ -404,20 +554,38 @@ struct CS3SearchItem: Sendable {
     }
 }
 
-/// Which page an extension's search found for a title, for a day: the next episode doesn't
-/// search again.
+/// Which page an extension's search found for a title (or a series' season), for a day: the
+/// next episode doesn't search again. A search that found nothing is remembered for half an
+/// hour, so a site without the title isn't asked for all its names at every episode.
 actor CS3MatchCache {
     static let shared = CS3MatchCache()
-    private var entries: [String: (expires: Date, url: String)] = [:]
+    static let missLifetime: TimeInterval = 30 * 60
 
-    func get(_ key: String) -> String? {
-        guard let entry = entries[key], entry.expires > Date() else { return nil }
-        return entry.url
+    enum Lookup: Sendable {
+        case found(CS3Streams.Match)
+        case missed(minutesAgo: Int)
     }
 
-    func set(_ key: String, _ url: String) {
+    private var entries: [String: (expires: Date, match: CS3Streams.Match?)] = [:]
+
+    func get(_ key: String) -> Lookup? {
+        guard let entry = entries[key], entry.expires > Date() else { return nil }
+        if let match = entry.match { return .found(match) }
+        let age = Self.missLifetime - entry.expires.timeIntervalSinceNow
+        return .missed(minutesAgo: max(0, Int(age / 60)))
+    }
+
+    func set(_ key: String, _ match: CS3Streams.Match) {
+        store(key, match, lifetime: 24 * 3600)
+    }
+
+    func setMissed(_ key: String) {
+        store(key, nil, lifetime: Self.missLifetime)
+    }
+
+    private func store(_ key: String, _ match: CS3Streams.Match?, lifetime: TimeInterval) {
         if entries.count > 500 { entries = entries.filter { $0.value.expires > Date() } }
-        entries[key] = (Date().addingTimeInterval(24 * 3600), url)
+        entries[key] = (Date().addingTimeInterval(lifetime), match)
     }
 }
 
@@ -426,6 +594,13 @@ actor CS3MatchCache {
 struct CS3Titles: Sendable {
     var names: [String]
     var year: Int?
+    /// A series' seasons by number (specials left out): how many episodes, the year it aired.
+    var seasons: [Int: Season] = [:]
+
+    struct Season: Sendable, Equatable {
+        var episodes: Int
+        var year: Int?
+    }
 
     static func lookup(tmdbID: String?, imdbID: String?, isMovie: Bool, language: String?) async -> CS3Titles? {
         if let tmdbID, let key = TmdbDetailsService.currentApiKey, !key.isEmpty,
@@ -475,7 +650,21 @@ struct CS3Titles: Sendable {
         add(original)
         for alternative in alternatives.prefix(CS3Streams.maxAlternativeTitles) { add(alternative) }
         guard !names.isEmpty else { return nil }
-        return CS3Titles(names: names, year: Int(date.prefix(4)))
+        let seasons = isMovie ? [:] : tmdbSeasons(json["seasons"] as? [Any] ?? [])
+        return CS3Titles(names: names, year: Int(date.prefix(4)), seasons: seasons)
+    }
+
+    /// TMDB's `seasons` of a series: the number, its episode count and air date.
+    static func tmdbSeasons(_ list: [Any]) -> [Int: Season] {
+        var seasons: [Int: Season] = [:]
+        for raw in list {
+            guard let entry = raw as? [String: Any],
+                  let number = (entry["season_number"] as? NSNumber)?.intValue, number > 0,
+                  let episodes = (entry["episode_count"] as? NSNumber)?.intValue else { continue }
+            let year = (entry["air_date"] as? String).flatMap { Int($0.prefix(4)) }
+            seasons[number] = Season(episodes: episodes, year: year)
+        }
+        return seasons
     }
 
     private static func cinemeta(imdbID: String, isMovie: Bool) async -> CS3Titles? {
@@ -484,7 +673,23 @@ struct CS3Titles: Sendable {
               let meta = json["meta"] as? [String: Any],
               let name = meta["name"] as? String, !name.isEmpty else { return nil }
         let yearText = (meta["year"] as? String) ?? (meta["releaseInfo"] as? String) ?? ""
-        return CS3Titles(names: [name], year: Int(yearText.prefix(4)))
+        let seasons = isMovie ? [:] : cinemetaSeasons(meta["videos"] as? [Any] ?? [])
+        return CS3Titles(names: [name], year: Int(yearText.prefix(4)), seasons: seasons)
+    }
+
+    /// Cinemeta's episodes counted by season, each with the year its first one aired.
+    static func cinemetaSeasons(_ videos: [Any]) -> [Int: Season] {
+        var seasons: [Int: Season] = [:]
+        for raw in videos {
+            guard let video = raw as? [String: Any],
+                  let number = (video["season"] as? NSNumber)?.intValue, number > 0 else { continue }
+            let year = ((video["released"] as? String) ?? (video["firstAired"] as? String)).flatMap { Int($0.prefix(4)) }
+            var season = seasons[number] ?? Season(episodes: 0, year: nil)
+            season.episodes += 1
+            if let year { season.year = min(season.year ?? year, year) }
+            seasons[number] = season
+        }
+        return seasons
     }
 
     private static func fetchJSON(_ url: URL) async -> [String: Any]? {
