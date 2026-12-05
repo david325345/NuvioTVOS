@@ -18,10 +18,10 @@ final class CS3Runtime: ObservableObject {
     /// for Nuvio", which prints these values). The VM in Vendor/OpenJDKRuntime comes from
     /// the same release.
     enum Release {
-        static let tag = "cs3-runtime-r1"
-        static let url = URL(string: "https://github.com/david325345/NuvioTVOS/releases/download/cs3-runtime-r1/cs3-runtime.zip")!
-        static let sha256 = "a36c9ed880d0389fd0957dc2c2ce3a25d64d6c2fa889d3373f2b236ff1b39e31"
-        static let size: Int64 = 35_550_729
+        static let tag = "cs3-runtime-r2"
+        static let url = URL(string: "https://github.com/david325345/NuvioTVOS/releases/download/cs3-runtime-r2/cs3-runtime.zip")!
+        static let sha256 = "0d6d37329e71b2ff02cb9670fc3825bc041a96b6e9641318214d6f4fbffa293a"
+        static let size: Int64 = 35_555_832
     }
 
     enum InstallState: Equatable {
@@ -55,6 +55,16 @@ final class CS3Runtime: ObservableObject {
     }
 
     private var preparing: Preparing?
+
+    /// Links calls under way, by their key: what they found so far (`linksFound` events), the
+    /// video count their search began at (`CS3Work`), and who shows them.
+    private struct LinkWatcher {
+        let generation: Int?
+        var found: [[String: Any]] = []
+        let onLinks: @MainActor ([[String: Any]]) -> Void
+    }
+
+    private var linkWatchers: [String: LinkWatcher] = [:]
     /// Conversions cancelled on the overlay: the engine finishes them without it.
     private var cancelledPaths: Set<String> = []
 
@@ -342,6 +352,15 @@ final class CS3Runtime: ObservableObject {
             converting(event)
             return
         }
+        if kind == "linksFound" {
+            let links = (event["links"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
+            if let key = event["key"] as? String, var watcher = linkWatchers[key], !links.isEmpty {
+                watcher.found += links
+                linkWatchers[key] = watcher
+                watcher.onLinks(watcher.found)
+            }
+            return
+        }
         if web?.handleEvent(event) == true {
             log("web: \(event["op"] ?? "solve") \(String(describing: event["url"] ?? "").prefix(140))")
             return
@@ -409,7 +428,30 @@ final class CS3Runtime: ObservableObject {
         playbackGeneration += 1
         isPlaying = true
         guard engineRunning else { return }
+        // Links calls of searches begun before the video stop now, not when they end.
+        let generation = playbackGeneration
+        let stale = linkWatchers.filter { ($0.value.generation ?? generation) < generation }.map { $0.key }
+        if !stale.isEmpty {
+            log("links: \(stale.count) call\(stale.count == 1 ? "" : "s") stopped as a video started")
+            Task { @MainActor in
+                for key in stale {
+                    _ = try? await self.call("cancelLinks", ["key": key], timeout: 10)
+                }
+            }
+        }
         releaseMemory(reason: "playback")
+    }
+
+    // MARK: - Links as they come
+
+    /// A links call with this key began: `onLinks` gets all it found so far at each
+    /// `linksFound` event.
+    func watchLinks(_ key: String, generation: Int?, onLinks: @escaping @MainActor ([[String: Any]]) -> Void) {
+        linkWatchers[key] = LinkWatcher(generation: generation, onLinks: onLinks)
+    }
+
+    func endWatchingLinks(_ key: String) {
+        linkWatchers[key] = nil
     }
 
     /// The player closed: stream searches stopped for it run again.
