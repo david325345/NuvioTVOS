@@ -20600,10 +20600,10 @@ private struct CS3SettingsGroup: View {
 
     var body: some View {
         SettingsGroup(
-            title: L10n.string("cs3_settings_title", fallback: "CloudStream Plugins (Beta)"),
+            title: L10n.string("cs3_settings_title", fallback: "CloudStream Plugins"),
             subtitle: L10n.string(
                 "cs3_settings_subtitle",
-                fallback: "CloudStream extensions run on this Apple TV. Turning one on downloads it and converts it for Apple TV once (up to a few minutes for big ones); they need CloudStream support, a one-time download of about 35 MB. They give streams for any title, and their own catalogs, search and details."
+                fallback: "CloudStream extensions run on this Apple TV. Turning one on downloads it and converts it for Apple TV once (up to a few minutes for big ones); they need CloudStream support, a one-time download of about 40 MB. They give streams for any title, and their own catalogs, search and details."
             )
         ) {
             SettingsActionRow(
