@@ -60,23 +60,39 @@ enum TVLayout {
 
 /// The UIKit scroll view under a SwiftUI ScrollView, found from a view in its content.
 final class TVScrollViewBox {
-    /// The offset `hold(_:for:)` keeps.
+    enum Axis {
+        case horizontal
+        case vertical
+    }
+
+    /// The offset `hold(_:axis:for:)` keeps.
     ///
     /// SwiftUI sets an offset of its own on the UIKit scroll view when it updates it
     /// (`HostingScrollView.updateContext`). While a backdrop resized a row, it did that a frame
     /// or two after the row moved, with the offset from before the move: the row went back a
     /// card, and the focused card was no longer under the row's title.
     private var heldOffset: CGFloat?
+    private var heldAxis: Axis = .horizontal
     private var heldUntil: TimeInterval = 0
     private var holdObservation: NSKeyValueObservation?
     private var isRestoringHeldOffset = false
 
-    /// Keeps the scroll view at `x` for `duration`. Anything else that moves it meanwhile is
-    /// undone in the same update, so no frame shows the other offset.
-    func hold(_ x: CGFloat, for duration: TimeInterval) {
-        heldOffset = x
+    var isHolding: Bool {
+        heldOffset != nil && ProcessInfo.processInfo.systemUptime < heldUntil
+    }
+
+    /// Keeps the scroll view at `offset` along `axis` for `duration`. Anything else that
+    /// moves it meanwhile is undone in the same update, so no frame shows the other offset.
+    func hold(_ offset: CGFloat, axis: Axis = .horizontal, for duration: TimeInterval) {
+        heldOffset = offset
+        heldAxis = axis
         heldUntil = ProcessInfo.processInfo.systemUptime + duration
         if holdObservation == nil, let scrollView { observeForHold(scrollView) }
+    }
+
+    func releaseHold() {
+        heldOffset = nil
+        heldUntil = 0
     }
 
     private func observeForHold(_ scrollView: UIScrollView) {
@@ -86,12 +102,21 @@ final class TVScrollViewBox {
                 self.heldOffset = nil
                 return
             }
-            // Clamped to the content as it is now, which a backdrop change resizes.
-            let target = TVScrollMove.clamped(CGPoint(x: held, y: scrollView.contentOffset.y), in: scrollView).x
-            guard let x = change.newValue?.x, abs(x - target) > 0.5 else { return }
-            self.isRestoringHeldOffset = true
-            scrollView.contentOffset.x = target
-            self.isRestoringHeldOffset = false
+            switch self.heldAxis {
+            case .horizontal:
+                // Clamped to the content as it is now, which a backdrop change resizes.
+                let target = TVScrollMove.clamped(CGPoint(x: held, y: scrollView.contentOffset.y), in: scrollView).x
+                guard let x = change.newValue?.x, abs(x - target) > 0.5 else { return }
+                self.isRestoringHeldOffset = true
+                scrollView.contentOffset.x = target
+                self.isRestoringHeldOffset = false
+            case .vertical:
+                let target = TVScrollMove.clamped(CGPoint(x: scrollView.contentOffset.x, y: held), in: scrollView).y
+                guard let y = change.newValue?.y, abs(y - target) > 0.5 else { return }
+                self.isRestoringHeldOffset = true
+                scrollView.contentOffset.y = target
+                self.isRestoringHeldOffset = false
+            }
         }
     }
 
@@ -969,10 +994,14 @@ struct TVCatalogRow: View {
         let rowPosterWidth: CGFloat = TVCollectionFolderCardLayout.cardWidth(shape: rowTileShape, layoutMode: rowHomeLayout, scale: cardSizeScale)
         let rowCardSpacing: CGFloat = rowHomeLayout == "Compact" ? 22 : 28
         let cards = TVHomeCardIdentity.materializedTitles(rowID: id, items: items, indices: Array(items.indices))
+        // Cards are built this far past the strip's right edge too.
+        let buildRoom = Self.cardBuildRoom(layoutMode: rowHomeLayout, tileShape: rowTileShape, scale: cardSizeScale)
         // Where the cards start, under the row's title, in the strip's own coordinates.
         let titleLeading = horizontalEdgeInset + TVLayout.rowLeading
-        // Room after the last card, so it too comes under the title, as in Nuvio's rows.
-        let trailingRoom = max(titleLeading, stripWidth - titleLeading - rowPosterWidth)
+        // Room after the last card, so it too comes under the title, as in Nuvio's rows. The
+        // scroll view is `buildRoom` wider than the strip, so the room is too: the row still
+        // stops with its last card under the title.
+        let trailingRoom = max(titleLeading, stripWidth - titleLeading - rowPosterWidth) + buildRoom
         return ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: rowCardSpacing) {
                 ForEach(cards) { card in
@@ -1011,6 +1040,9 @@ struct TVCatalogRow: View {
         // edge, and at the last card it took the row a card past its end.
         .scrollDisabled(true)
         .scrollClipDisabled()
+        // The scroll view reaches `buildRoom` past the strip, so its lazy stack builds the
+        // cards there as well. The row itself still takes the strip's width.
+        .frame(width: stripWidth + buildRoom, height: stripHeight, alignment: .topLeading)
         .frame(width: stripWidth, height: stripHeight, alignment: .topLeading)
         .offset(x: -horizontalEdgeInset)
         .onChange(of: scrollIndex) { _, index in
@@ -1040,6 +1072,24 @@ struct TVCatalogRow: View {
             )
         }
         .frame(height: stripHeight)
+    }
+
+    /// How far past the strip's right edge a row builds its cards (the lazy stack builds only
+    /// those in its scroll view's bounds).
+    ///
+    /// In Modern, a focused poster opens into its backdrop and pushes the cards after it along.
+    /// The cards it pushed past the strip were dropped. When it shrank back as focus moved on,
+    /// they came back inside the shrink's animation, so they faded in where they ended while
+    /// the cards that had stayed slid back across them. Built this far out, every card on
+    /// screen after the shrink, and after the move that comes with it, was already there, and
+    /// slides back with the others.
+    static func cardBuildRoom(layoutMode: String, tileShape: CollectionTileShape, scale: CGFloat) -> CGFloat {
+        let cardWidth = TVCollectionFolderCardLayout.cardWidth(shape: tileShape, layoutMode: layoutMode, scale: scale)
+        let spacing = TVCollectionFolderCardLayout.rowSpacing(layoutMode: layoutMode)
+        let backdropGrowth: CGFloat = layoutMode == "Modern" && tileShape != .landscape
+            ? max(0, TVCollectionFolderCardLayout.cardWidth(shape: .landscape, layoutMode: layoutMode, scale: scale) - cardWidth)
+            : 0
+        return backdropGrowth + cardWidth + spacing
     }
 
     /// The offset that puts card `index` under the title: the cards before it, at rest.
@@ -2339,23 +2389,20 @@ struct TVCollectionFolderCard: View {
                     .frame(width: cardWidth, height: cardHeight)
                     .clipped()
             } else {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        if usesLogoCoverPresentation {
-                            image
-                                .resizable()
-                                .scaledToFit()
-                                .padding(.horizontal, cardWidth * 0.10)
-                                .padding(.vertical, cardHeight * 0.10)
-                        } else {
-                            image
-                                .resizable()
-                                .aspectRatio(contentMode: .fill)
-                        }
-                    default:
-                        emptyCoverFill
+                CachedRemoteImage(url: url, displayLength: max(cardWidth, cardHeight)) { image in
+                    if usesLogoCoverPresentation {
+                        image
+                            .resizable()
+                            .scaledToFit()
+                            .padding(.horizontal, cardWidth * 0.10)
+                            .padding(.vertical, cardHeight * 0.10)
+                    } else {
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
                     }
+                } placeholder: {
+                    emptyCoverFill
                 }
             }
             focusGifOverlay

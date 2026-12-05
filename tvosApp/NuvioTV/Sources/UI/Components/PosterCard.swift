@@ -366,7 +366,12 @@ struct PosterCard: View {
                     didFinishTrailerPreview = false
                 } else {
                     landscapePreloadArmed = false
-                    cancelTrailerPreview()
+                    // Focus moved on: the artwork is back in the same frame as the trailer
+                    // goes. With the trailer's 0.32 s fade, the card showed empty for a few
+                    // frames as the row moved, the trailer gone and the artwork barely in.
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { cancelTrailerPreview() }
                 }
             }
             // An unfocused card's key is a constant: its task returns at once as it appears and
@@ -634,14 +639,15 @@ struct PosterCard: View {
                         .frame(maxWidth: cardWidth * 0.82, alignment: .leading)
                         .padding(EdgeInsets(top: 22, leading: 22, bottom: 54, trailing: 22))
                 } else if let logoURL = landscapeLogoURL {
-                    AsyncImage(url: logoURL) { phase in
-                        if case .success(let image) = phase {
-                            image
-                                .resizable()
-                                .scaledToFit()
-                        } else {
-                            fallbackTitle
-                        }
+                    CachedRemoteImage(
+                        url: logoURL,
+                        displayLength: max(landscapeLogoWidth, landscapeLogoHeight)
+                    ) { image in
+                        image
+                            .resizable()
+                            .scaledToFit()
+                    } placeholder: {
+                        fallbackTitle
                     }
                     .frame(width: landscapeLogoWidth, height: landscapeLogoHeight, alignment: .leading)
                     .padding(22)
@@ -1375,6 +1381,11 @@ struct TrailerPlayerSurface: UIViewRepresentable {
         }
     }
 
+    static func dismantleUIView(_ uiView: TrailerPlayerLayerView, coordinator: Coordinator) {
+        coordinator.cleanup()
+        uiView.playerLayer.player = nil
+    }
+
     final class Coordinator {
         private let onReadyForDisplay: () -> Void
         private var readyObserver: NSKeyValueObservation?
@@ -1450,7 +1461,7 @@ struct TrailerPlayerSurface: UIViewRepresentable {
             }
         }
 
-        private func cleanup() {
+        func cleanup() {
             readyObserver?.invalidate()
             readyObserver = nil
             itemStatusObserver?.invalidate()
@@ -1461,11 +1472,118 @@ struct TrailerPlayerSurface: UIViewRepresentable {
                 observedPlayer.removeTimeObserver(timeObserver)
             }
             timeObserver = nil
+            observedPlayer = nil
+            observedLayer = nil
         }
 
         deinit {
             cleanup()
         }
+    }
+}
+
+/// Holds an `AVPlayer` for SwiftUI trailer surfaces so body rebuilds never
+/// eagerly allocate and discard a throwaway `AVPlayer` (and its `PlayerRemoteXPC`
+/// connection) on the main thread, tracks playback time from a periodic observer
+/// instead of synchronous `currentTime()` calls, and detaches/releases active
+/// `AVPlayerItem` instances off the main thread.
+// Main-actor confined for all UI/layer state; only `releasePlayerOffMain` touches `teardownQueue`.
+class TrailerPlayerHolder: ObservableObject, @unchecked Sendable {
+    private static let teardownQueue = DispatchQueue(
+        label: "tv.nuvio.trailer-preview.teardown",
+        qos: .utility
+    )
+
+    @Published private(set) var player: AVPlayer?
+    weak var attachedLayer: AVPlayerLayer?
+    var latestPlaybackSeconds: Double = 0
+    var latestPlaybackSource: TrailerPlaybackSource?
+
+    private var timeObserverToken: Any?
+    private weak var timeObserverPlayer: AVPlayer?
+
+    init() {
+        player = AVPlayer()
+    }
+
+    @MainActor
+    @discardableResult
+    func ensurePlayer() -> AVPlayer {
+        if let player {
+            return player
+        }
+        let created = AVPlayer()
+        player = created
+        return created
+    }
+
+    @MainActor
+    func trackPlaybackTime(
+        on player: AVPlayer,
+        interval: CMTime = CMTime(seconds: 0.25, preferredTimescale: 600),
+        onTick: ((Double, Double) -> Void)? = nil
+    ) {
+        cleanupTimeObserver()
+        timeObserverPlayer = player
+        timeObserverToken = player.addPeriodicTimeObserver(
+            forInterval: interval,
+            queue: .main
+        ) { [weak self, weak player] time in
+            let seconds = time.seconds
+            let duration = onTick == nil
+                ? .nan
+                : player?.currentItem?.duration.seconds ?? .nan
+            guard seconds.isFinite && seconds >= 0 else { return }
+            MainActor.assumeIsolated {
+                if seconds > 0.1 {
+                    self?.latestPlaybackSeconds = seconds
+                }
+                onTick?(seconds, duration)
+            }
+        }
+    }
+
+    @MainActor
+    func cleanupTimeObserver() {
+        if let token = timeObserverToken, let observerPlayer = timeObserverPlayer {
+            observerPlayer.removeTimeObserver(token)
+        }
+        timeObserverToken = nil
+        timeObserverPlayer = nil
+    }
+
+    @MainActor
+    func detachAndReleasePlayer() {
+        cleanupTimeObserver()
+        attachedLayer?.player = nil
+        attachedLayer = nil
+        latestPlaybackSeconds = 0
+        latestPlaybackSource = nil
+        guard let oldPlayer = player else { return }
+        player = nil
+        Self.releasePlayerOffMain(oldPlayer)
+    }
+
+    private static func releasePlayerOffMain(_ oldPlayer: AVPlayer) {
+        oldPlayer.pause()
+        guard oldPlayer.currentItem != nil else { return }
+        teardownQueue.async {
+            oldPlayer.replaceCurrentItem(with: nil)
+        }
+    }
+
+    deinit {
+        if Thread.isMainThread {
+            if let token = timeObserverToken, let observerPlayer = timeObserverPlayer {
+                observerPlayer.removeTimeObserver(token)
+            }
+            attachedLayer?.player = nil
+        }
+        timeObserverToken = nil
+        timeObserverPlayer = nil
+        attachedLayer = nil
+        guard let oldPlayer = player else { return }
+        Self.releasePlayerOffMain(oldPlayer)
     }
 }
 
@@ -1481,11 +1599,10 @@ struct TrailerPreviewPlayer: View {
     var onPlaybackProgress: ((Double, Double) -> Void)? = nil
     var onPlaybackUnavailable: (() -> Void)? = nil
 
-    @State private var player = AVPlayer()
+    @StateObject private var playerHolder = TrailerPlayerHolder()
     @State private var isRenderReady = false
     @State private var currentPlaybackSource: TrailerPlaybackSource?
     @State private var diagnosticObserver: TrailerAVPlayerDiagnosticObserver?
-    @State private var timeObserverToken: Any?
     @State private var itemStatusObserver: NSKeyValueObservation?
     @State private var failedToEndObserver: NSObjectProtocol?
     @State private var didReportUnavailable = false
@@ -1494,11 +1611,22 @@ struct TrailerPreviewPlayer: View {
     private let resolver = YouTubeTrailerResolver.shared
 
     var body: some View {
-        TrailerPlayerSurface(player: player) {
-            guard !isRenderReady else { return }
-            isRenderReady = true
-            if wantsPlayback {
-                onPlaybackReady()
+        Group {
+            if let player = playerHolder.player {
+                TrailerPlayerSurface(
+                    player: player,
+                    onLayerAvailable: { layer in
+                        playerHolder.attachedLayer = layer
+                    }
+                ) {
+                    guard !isRenderReady else { return }
+                    isRenderReady = true
+                    if wantsPlayback {
+                        onPlaybackReady()
+                    }
+                }
+            } else {
+                Color.clear
             }
         }
         // Keep the landscape artwork visible while the trailer URL is
@@ -1506,18 +1634,22 @@ struct TrailerPreviewPlayer: View {
         .opacity(isVisible ? 1 : 0)
         .animation(.easeInOut(duration: 0.32), value: isVisible)
         .allowsHitTesting(false)
-        .onAppear { playbackActiveOverride = isActive }
+        .onAppear {
+            playbackActiveOverride = isActive
+            playerHolder.ensurePlayer()
+        }
         .task(id: previewIdentity) {
             await startPreview()
         }
         .onChange(of: isActive) { _, active in
             playbackActiveOverride = active
+            guard let player = playerHolder.player else { return }
             if active {
                 if isPlaybackUnavailable {
                     reportPlaybackUnavailable()
                     return
                 }
-                applySoundPreference(soundEnabled)
+                applySoundPreference(soundEnabled, to: player)
                 player.play()
                 if isRenderReady { onPlaybackReady() }
             } else {
@@ -1525,12 +1657,14 @@ struct TrailerPreviewPlayer: View {
             }
         }
         .onChange(of: soundEnabled) { _, soundEnabled in
-            applySoundPreference(soundEnabled)
+            guard let player = playerHolder.player else { return }
+            applySoundPreference(soundEnabled, to: player)
         }
         .onReceive(
             NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime).receive(on: RunLoop.main)
         ) { notification in
             guard let item = notification.object as? AVPlayerItem,
+                  let player = playerHolder.player,
                   item == player.currentItem else {
                 return
             }
@@ -1541,18 +1675,17 @@ struct TrailerPreviewPlayer: View {
             isRenderReady = false
             diagnosticObserver?.invalidate()
             diagnosticObserver = nil
-            cleanupTimeObserver()
+            playerHolder.cleanupTimeObserver()
             cleanupFailureObservers()
-            let seconds = player.currentTime().seconds
+            let seconds = playerHolder.latestPlaybackSeconds
             if seconds > 0.1 && !seconds.isNaN && !seconds.isInfinite {
                 TrailerPlaybackHandoff.shared.recordHandoff(
                     metaId: meta.id,
                     time: seconds,
-                    playbackSource: currentPlaybackSource
+                    playbackSource: playerHolder.latestPlaybackSource ?? currentPlaybackSource
                 )
             }
-            player.pause()
-            player.replaceCurrentItem(with: nil)
+            playerHolder.detachAndReleasePlayer()
         }
     }
 
@@ -1576,6 +1709,11 @@ struct TrailerPreviewPlayer: View {
         isPlaybackUnavailable = false
         diagnosticObserver?.invalidate()
         diagnosticObserver = nil
+        playerHolder.cleanupTimeObserver()
+        cleanupFailureObservers()
+        if playerHolder.player?.currentItem != nil {
+            playerHolder.detachAndReleasePlayer()
+        }
 
         let playbackSource = await resolver.resolvePreview(for: meta)
         guard !Task.isCancelled else { return }
@@ -1590,6 +1728,8 @@ struct TrailerPreviewPlayer: View {
         }
 
         currentPlaybackSource = playbackSource
+        playerHolder.latestPlaybackSource = playbackSource
+        playerHolder.latestPlaybackSeconds = 0
 
         guard let item = playbackSource.makePlayerItem(preferredForwardBufferDuration: 2.0) else {
             TrailerPlaybackDiagnostics.shared.recordPlaybackFailed(token: diagToken, errorDescription: "Invalid trailer URL")
@@ -1599,58 +1739,42 @@ struct TrailerPreviewPlayer: View {
         }
         guard !Task.isCancelled else { return }
 
+        let player = playerHolder.ensurePlayer()
         diagnosticObserver = TrailerAVPlayerDiagnosticObserver(item: item, token: diagToken)
         player.replaceCurrentItem(with: item)
-        observePlaybackFailure(for: item)
-        applySoundPreference(soundEnabled)
-        setupTimeObserver()
+        observePlaybackFailure(for: item, player: player)
+        applySoundPreference(soundEnabled, to: player)
+        setupTimeObserver(for: player)
         if wantsPlayback {
             player.play()
         }
     }
 
-    private func setupTimeObserver() {
-        cleanupTimeObserver()
+    private func setupTimeObserver(for player: AVPlayer) {
         let metaId = meta.id
         let source = currentPlaybackSource
-        let previewPlayer = player
         let progressCallback = onPlaybackProgress
-        timeObserverToken = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
-            queue: .main
-        ) { time in
-            let seconds = time.seconds
-            let duration = progressCallback == nil
-                ? .nan
-                : previewPlayer.currentItem?.duration.seconds ?? .nan
-            let shouldReportProgress = progressCallback != nil && seconds.isFinite && seconds >= 0
-                && duration.isFinite && duration > 0
-            let shouldRecordHandoff = seconds > 0.1 && seconds.isFinite
-            if shouldReportProgress || shouldRecordHandoff {
-                MainActor.assumeIsolated {
-                    if shouldReportProgress {
-                        progressCallback?(seconds, duration)
-                    }
-                    if shouldRecordHandoff {
-                        TrailerPlaybackHandoff.shared.recordHandoff(
-                            metaId: metaId,
-                            time: seconds,
-                            playbackSource: source
-                        )
-                    }
-                }
+        playerHolder.trackPlaybackTime(on: player) { seconds, duration in
+            if let progressCallback, duration.isFinite, duration > 0 {
+                progressCallback(seconds, duration)
+            }
+            if seconds > 0.1 {
+                TrailerPlaybackHandoff.shared.recordHandoff(
+                    metaId: metaId,
+                    time: seconds,
+                    playbackSource: source
+                )
             }
         }
     }
 
-    private func observePlaybackFailure(for item: AVPlayerItem) {
+    private func observePlaybackFailure(for item: AVPlayerItem, player: AVPlayer) {
         guard onPlaybackUnavailable != nil else { return }
         itemStatusObserver?.invalidate()
-        let previewPlayer = player
-        itemStatusObserver = item.observe(\.status, options: [.initial, .new]) { observedItem, _ in
+        itemStatusObserver = item.observe(\.status, options: [.initial, .new]) { [weak player] observedItem, _ in
             guard observedItem.status == .failed else { return }
             Task { @MainActor in
-                guard observedItem == previewPlayer.currentItem else { return }
+                guard let player, observedItem == player.currentItem else { return }
                 self.reportPlaybackUnavailable()
             }
         }
@@ -1658,19 +1782,12 @@ struct TrailerPreviewPlayer: View {
             forName: .AVPlayerItemFailedToPlayToEndTime,
             object: item,
             queue: .main
-        ) { notification in
-            guard let failedItem = notification.object as? AVPlayerItem,
-                  failedItem == previewPlayer.currentItem else { return }
+        ) { [weak player] notification in
+            guard let failedItem = notification.object as? AVPlayerItem else { return }
             Task { @MainActor in
+                guard let player, failedItem == player.currentItem else { return }
                 self.reportPlaybackUnavailable()
             }
-        }
-    }
-
-    private func cleanupTimeObserver() {
-        if let token = timeObserverToken {
-            player.removeTimeObserver(token)
-            timeObserverToken = nil
         }
     }
 
@@ -1693,7 +1810,7 @@ struct TrailerPreviewPlayer: View {
         onPlaybackUnavailable()
     }
 
-    private func applySoundPreference(_ soundEnabled: Bool) {
+    private func applySoundPreference(_ soundEnabled: Bool, to player: AVPlayer) {
         player.isMuted = !soundEnabled
         player.volume = soundEnabled ? 1 : 0
         guard soundEnabled, wantsPlayback else { return }
@@ -2766,6 +2883,74 @@ actor PosterArtworkCache {
     }
 }
 
+/// A remote image drawn through `PosterArtworkCache`, for the places `AsyncImage` was used on
+/// rows that scroll.
+///
+/// `AsyncImage` keeps nothing. Each time a row came back into view every image in it was
+/// requested again and decoded at its full size as the view committed, on the main thread, with
+/// the placeholder showing in between. This reads the decoded, display-sized image from memory
+/// at once when it is there. Otherwise it loads it off the main thread through the same disk
+/// cache, request de-duplication and decode limit as the posters.
+struct CachedRemoteImage<Content: View, Placeholder: View>: View {
+    private let url: URL
+    private let maxPixelSize: Int
+    private let content: (Image) -> Content
+    private let placeholder: () -> Placeholder
+
+    @State private var loaded: LoadedImage?
+
+    private struct LoadedImage {
+        let request: Request
+        let image: UIImage
+    }
+
+    private struct Request: Hashable {
+        let url: URL
+        let maxPixelSize: Int
+    }
+
+    /// - Parameter displayLength: the longer side the image is shown at, in points.
+    init(
+        url: URL,
+        displayLength: CGFloat,
+        @ViewBuilder content: @escaping (Image) -> Content,
+        @ViewBuilder placeholder: @escaping () -> Placeholder
+    ) {
+        self.url = url
+        self.maxPixelSize = max(160, Int((max(displayLength, 1) * UIScreen.main.scale).rounded(.up)))
+        self.content = content
+        self.placeholder = placeholder
+    }
+
+    private var request: Request {
+        Request(url: url, maxPixelSize: maxPixelSize)
+    }
+
+    private var resolvedImage: UIImage? {
+        if let loaded, loaded.request == request { return loaded.image }
+        return PosterArtworkCache.shared.cachedImage(for: url, maxPixelSize: maxPixelSize)
+    }
+
+    var body: some View {
+        Group {
+            if let image = resolvedImage {
+                content(Image(uiImage: image))
+            } else {
+                placeholder()
+            }
+        }
+        .task(id: request) {
+            let pending = request
+            guard resolvedImage == nil else { return }
+            guard let image = await PosterArtworkCache.shared.image(
+                for: pending.url,
+                maxPixelSize: pending.maxPixelSize
+            ), !Task.isCancelled else { return }
+            loaded = LoadedImage(request: pending, image: image)
+        }
+    }
+}
+
 /// Coil naturally keeps decode work bounded. Match that behavior so mounting a
 /// newly visible Home shelf cannot fan out into a burst of AppleJPEG workers.
 private actor PosterDecodeLimiter {
@@ -2839,12 +3024,18 @@ actor PosterDiskCache {
         try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    func data(for url: URL) -> (data: Data, isFresh: Bool)? {
+    /// Reads do not take the actor's turn. Isolated, a card's cached poster waited behind every
+    /// queued `store` (an atomic write each) and behind `trim`, which walks the whole directory,
+    /// so a row scrolled into view during a prefetch burst showed placeholders for art already
+    /// on disk. A read touches only the immutable `directory`; a file is replaced by an atomic
+    /// rename and a mapped file outlives its removal, so it sees a whole file or none.
+    /// `async` keeps the read off the caller's actor (the cards ask from the main actor).
+    nonisolated func data(for url: URL) async -> (data: Data, isFresh: Bool)? {
         let file = fileURL(for: url)
         guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else {
             return nil
         }
-        guard let attributes = try? fileManager.attributesOfItem(atPath: file.path),
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
               let modified = attributes[.modificationDate] as? Date else {
             return (data, false)
         }
@@ -2861,7 +3052,7 @@ actor PosterDiskCache {
         trim()
     }
 
-    private func fileURL(for url: URL) -> URL {
+    nonisolated private func fileURL(for url: URL) -> URL {
         // A poster URL can carry query parameters and characters a file name
         // cannot, so hash it rather than sanitising it.
         let digest = SHA256.hash(data: Data("\(Self.storageVersion):\(url.absoluteString)".utf8))
