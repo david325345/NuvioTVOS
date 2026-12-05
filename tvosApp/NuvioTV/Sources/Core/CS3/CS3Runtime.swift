@@ -39,7 +39,24 @@ final class CS3Runtime: ObservableObject {
         var detail: String
         var progress: Double?
         var startedAt: Date
+        /// An extension being turned on: the overlay offers Cancel.
+        var cancellable = false
     }
+
+    /// An extension being turned on (`CS3Plugins.prepare`): its overlay shows from the start
+    /// (half a second in, so one converted earlier doesn't flash it), with what happens now.
+    private struct Preparing {
+        let name: String
+        let path: String
+        let startedAt: Date
+        var detail: String
+        var shown = false
+        let onCancel: @MainActor () -> Void
+    }
+
+    private var preparing: Preparing?
+    /// Conversions cancelled on the overlay: the engine finishes them without it.
+    private var cancelledPaths: Set<String> = []
 
     @Published private(set) var installState: InstallState
     @Published private(set) var activity: Activity? = nil
@@ -160,6 +177,68 @@ final class CS3Runtime: ObservableObject {
         installState = .ready
         activity = nil
         log("runtime: ready (\(Release.tag))")
+        // An extension being turned on waited for the runtime: its overlay again.
+        if preparing != nil {
+            preparingStage(path: preparing?.path ?? "", L10n.string("cs3_preparing_engine", fallback: "Starting CloudStream and reading the plugin…"))
+        }
+    }
+
+    // MARK: - Turning an extension on
+
+    func beginPreparing(name: String, path: String, onCancel: @escaping @MainActor () -> Void) {
+        cancelledPaths.remove(path)
+        preparing = Preparing(
+            name: name,
+            path: path,
+            startedAt: Date(),
+            detail: L10n.string("cs3_preparing_start", fallback: "Getting the plugin ready…"),
+            onCancel: onCancel
+        )
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard var current = self.preparing, current.path == path, !current.shown,
+                  self.activity == nil || self.activity?.cancellable == true else { return }
+            current.shown = true
+            self.preparing = current
+            self.showPreparing()
+        }
+    }
+
+    /// What turning the extension on does now (its download, the engine's start); nothing
+    /// for another file.
+    func preparingStage(path: String, _ detail: String) {
+        guard var current = preparing, current.path == path else { return }
+        current.detail = detail
+        preparing = current
+        if current.shown { showPreparing() }
+    }
+
+    func endPreparing(path: String) {
+        guard preparing?.path == path else { return }
+        preparing = nil
+        if activity?.cancellable == true { activity = nil }
+    }
+
+    /// Cancel on the overlay: the extension is turned off again. A conversion already in the
+    /// engine can't be stopped: it finishes without the overlay, and is kept for next time.
+    func cancelPreparing() {
+        guard let current = preparing else { return }
+        preparing = nil
+        cancelledPaths.insert(current.path)
+        activity = nil
+        log("\(current.name): turned off while being prepared")
+        current.onCancel()
+    }
+
+    private func showPreparing(progress: Double? = nil) {
+        guard let current = preparing else { return }
+        activity = Activity(
+            title: L10n.format("cs3_converting_title", fallback: "Preparing %@ for Apple TV", current.name),
+            detail: current.detail,
+            progress: progress,
+            startedAt: current.startedAt,
+            cancellable: true
+        )
     }
 
     private func downloadProgressed(received: Int64, total: Int64) {
@@ -279,27 +358,45 @@ final class CS3Runtime: ObservableObject {
         let stage = event["stage"] as? String ?? ""
         let path = event["file"] as? String ?? ""
         let name = fileNames[path] ?? URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+        let cancelled = cancelledPaths.contains(path)
+        let mine = preparing?.path == path
         if stage == "done" {
-            activity = nil
             log(String(format: "%@: converted %ld classes in %.1f s", name, total, seconds))
+            if cancelled {
+                cancelledPaths.remove(path)
+            } else if mine {
+                preparingStage(path: path, L10n.string("cs3_preparing_loading", fallback: "Loading the converted plugin…"))
+            } else {
+                activity = nil
+            }
             return
         }
         if stage == "read" { lastProgressLog = 0 }
-        let started = Date().addingTimeInterval(-seconds)
-        activity = Activity(
-            title: L10n.format("cs3_converting_title", fallback: "Preparing %@ for Apple TV", name),
-            detail: L10n.format(
-                "cs3_converting_detail",
-                fallback: "Converting %ld of %ld parts. This happens once for each version of the plugin.",
-                done, total
-            ),
-            progress: total > 0 ? Double(done) / Double(total) : nil,
-            startedAt: started
-        )
         if stage == "read" || seconds - lastProgressLog >= 10 {
             lastProgressLog = seconds
             log("\(name): converting, \(done) / \(total) classes after \(Int(seconds)) s")
         }
+        // Cancelled: the engine goes on, without the overlay.
+        if cancelled { return }
+        let detail = L10n.format(
+            "cs3_converting_detail",
+            fallback: "Converting %ld of %ld parts. This happens once for each version of the plugin.",
+            done, total
+        )
+        let progress = total > 0 ? Double(done) / Double(total) : nil
+        if mine, var current = preparing {
+            current.detail = detail
+            current.shown = true
+            preparing = current
+            showPreparing(progress: progress)
+            return
+        }
+        activity = Activity(
+            title: L10n.format("cs3_converting_title", fallback: "Preparing %@ for Apple TV", name),
+            detail: detail,
+            progress: progress,
+            startedAt: Date().addingTimeInterval(-seconds)
+        )
     }
 
     // MARK: - Memory

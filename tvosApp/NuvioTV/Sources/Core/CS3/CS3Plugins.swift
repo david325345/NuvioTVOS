@@ -57,6 +57,7 @@ final class CS3Plugins {
             if !FileManager.default.fileExists(atPath: file.path) {
                 guard let url = CS3Repository.url(info.fileURL) else { throw CS3Error("The extension's address is not valid.") }
                 CS3Log.shared.add("\(scraper.name): downloading \(info.fileURL)", scraperID: scraper.id)
+                CS3Runtime.shared.preparingStage(path: file.path, L10n.string("cs3_preparing_download", fallback: "Downloading the plugin…"))
                 try FileManager.default.createDirectory(at: CS3Runtime.pluginsFolder, withIntermediateDirectories: true)
                 // Earlier versions of the same extension go.
                 Self.removeFiles(of: scraper, except: file)
@@ -64,6 +65,12 @@ final class CS3Plugins {
             }
             let runtime = CS3Runtime.shared
             runtime.noteFile(file.path, name: scraper.name)
+            runtime.preparingStage(
+                path: file.path,
+                runtime.engineRunning
+                    ? L10n.string("cs3_preparing_read", fallback: "Reading the plugin…")
+                    : L10n.string("cs3_preparing_engine", fallback: "Starting CloudStream and reading the plugin…")
+            )
             let started = Date()
             let result = try await runtime.call("loadPlugin", ["path": file.path, "url": info.fileURL], timeout: 1_800)
             let providers = Self.providers(result["providers"])
@@ -101,12 +108,21 @@ final class CS3Plugins {
     }
 
     /// Settings turned the extension on: it is downloaded and converted now, with the
-    /// overlay, so the first search doesn't wait for it. A failure turns it off again.
+    /// overlay from the start (what happens, the time, Cancel), so the first search doesn't
+    /// wait for it. A failure, or Cancel, turns it off again.
     func prepare(_ scraperID: String) {
         Task { @MainActor in
             guard let scraper = PluginStore.shared.scraper(id: scraperID), scraper.cs3 != nil else { return }
+            let path = Self.file(for: scraper).path
+            let runtime = CS3Runtime.shared
+            runtime.beginPreparing(name: scraper.name, path: path) {
+                PluginStore.shared.setScraperEnabled(scraperID, enabled: false)
+            }
+            defer { runtime.endPreparing(path: path) }
             do {
                 _ = try await self.ensureLoaded(scraper)
+                // Cancelled meanwhile: the engine finished, the extension stays off and unloaded.
+                if PluginStore.shared.scraper(id: scraperID)?.enabled != true { self.unload(scraperID) }
             } catch {
                 PluginStore.shared.setScraperEnabled(scraperID, enabled: false)
             }
