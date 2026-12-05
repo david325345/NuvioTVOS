@@ -9137,6 +9137,7 @@ struct TVHomeView: View {
             .background(UserActivityMonitorInstaller().frame(width: 0, height: 0))
             .fullScreenCover(item: $browsingSection) { section in
                 browseSectionView(section: section)
+                    .cs3BusyGate()
             }
             .onExitCommand(perform: canHandleExitCommand ? handleBackCommand : nil)
             .background(

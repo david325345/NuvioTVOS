@@ -7991,6 +7991,7 @@ private struct IntegrationSettingsView: View {
             ) {
                 PluginsSettingsSection(accentColor: accentColor)
             }
+            .cs3BusyGate()
             .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .onChange(of: traktViewModel.mode) { _, mode in
@@ -20353,8 +20354,26 @@ private struct PluginsSettingsSection: View {
     @State private var testScraper: PluginScraperRecord?
     @State private var showingWebSetup = false
     @State private var syncSettingsToAccount = PluginSettingsSync.syncChoice() ?? false
+    /// Repositories shown the other way than they start (see `isExpanded`).
+    @State private var toggledRepositories: Set<String> = []
+
+    /// A repository with more providers than this gets a Show / Hide row.
+    static let collapsibleAbove = 3
+    /// One with more than this starts collapsed, so the next repository is a few presses away.
+    static let collapsedAbove = 8
+
+    private var scrapersByRepository: [String: [PluginScraperRecord]] {
+        Dictionary(grouping: store.state.scrapers, by: \.repositoryURL)
+    }
+
+    private func isExpanded(_ repositoryURL: String, providers: Int) -> Bool {
+        guard providers > Self.collapsibleAbove else { return true }
+        let startsExpanded = providers <= Self.collapsedAbove
+        return toggledRepositories.contains(repositoryURL) ? !startsExpanded : startsExpanded
+    }
 
     var body: some View {
+        let byRepository = scrapersByRepository
         VStack(alignment: .leading, spacing: 28) {
             SettingsGroup(
                 title: L10n.string("tvos_settings_plugins", fallback: "Plugins"),
@@ -20481,15 +20500,40 @@ private struct PluginsSettingsSection: View {
                         )
                     }
 
-                    ForEach(store.state.scrapers.filter { $0.repositoryURL == repository.manifestURL }) { scraper in
-                        PluginScraperSettingsRow(
-                            scraper: scraper,
-                            accentColor: accentColor,
-                            onToggle: { store.setScraperEnabled(scraper.id, enabled: !scraper.enabled) },
-                            onSettings: { settingsScraper = scraper },
-                            onTest: { testScraper = scraper },
-                            onLogs: { logScraper = scraper }
-                        )
+                    let scrapers = byRepository[repository.manifestURL] ?? []
+                    let expanded = isExpanded(repository.manifestURL, providers: scrapers.count)
+                    if scrapers.count > Self.collapsibleAbove {
+                        SettingsActionRow(
+                            title: L10n.string("tvos_settings_plugin_providers", fallback: "Providers"),
+                            subtitle: L10n.format(
+                                "tvos_settings_plugin_providers_summary",
+                                fallback: "%ld providers · %ld active",
+                                scrapers.count,
+                                scrapers.filter { $0.enabled && $0.manifestEnabled }.count
+                            ),
+                            value: expanded
+                                ? L10n.string("tvos_settings_plugin_providers_hide", fallback: "Hide")
+                                : L10n.string("tvos_settings_plugin_providers_show", fallback: "Show"),
+                            accentColor: accentColor
+                        ) {
+                            toggledRepositories.formSymmetricDifference([repository.manifestURL])
+                        }
+                    }
+
+                    if expanded {
+                        // Built as they scroll into view: a CloudStream repository has dozens.
+                        LazyVStack(spacing: 12) {
+                            ForEach(scrapers) { scraper in
+                                PluginScraperSettingsRow(
+                                    scraper: scraper,
+                                    accentColor: accentColor,
+                                    onToggle: { store.setScraperEnabled(scraper.id, enabled: !scraper.enabled) },
+                                    onSettings: { settingsScraper = scraper },
+                                    onTest: { testScraper = scraper },
+                                    onLogs: { logScraper = scraper }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -20512,10 +20556,13 @@ private struct PluginsSettingsSection: View {
         }
         .sheet(item: $testScraper) { scraper in
             PluginTestSheet(scraper: scraper, accentColor: accentColor)
+                .cs3BusyGate()
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .sheet(isPresented: $showingWebSetup) {
+            // Turning on a CloudStream extension in the browser converts it while this is up.
             PluginWebSetupSheet(accentColor: accentColor)
+                .cs3BusyGate()
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
     }
@@ -20567,6 +20614,7 @@ private struct PluginScraperSettingsRow: View {
     let onLogs: () -> Void
 
     @FocusState private var isFocused: Bool
+    @State private var logoImage: UIImage?
 
     private var isActive: Bool { scraper.enabled && scraper.manifestEnabled }
 
@@ -20638,22 +20686,29 @@ private struct PluginScraperSettingsRow: View {
         return parts.joined(separator: " · ")
     }
 
+    private var logoURL: URL? {
+        scraper.logo.flatMap { URL(string: $0) }
+    }
+
+    /// The logo at the size it shows, downloaded once and kept in memory: a CloudStream
+    /// repository's dozens of full-size icons were decoded again for every row built.
     private var artwork: some View {
         Group {
-            if let logo = scraper.logo, let url = URL(string: logo) {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().aspectRatio(contentMode: .fit)
-                    } else {
-                        fallbackGlyph
-                    }
-                }
+            if let image = logoImage ?? logoURL.flatMap({ IPTVLogoImageCache.shared.cachedImage(for: $0) }) {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
             } else {
                 fallbackGlyph
             }
         }
         .frame(width: 48, height: 48)
         .opacity(isActive ? 1 : 0.42)
+        .task(id: scraper.logo) {
+            guard let url = logoURL else {
+                logoImage = nil
+                return
+            }
+            logoImage = await IPTVLogoImageCache.shared.loadImage(for: url, maxPixelSize: 96)
+        }
     }
 
     private var fallbackGlyph: some View {
