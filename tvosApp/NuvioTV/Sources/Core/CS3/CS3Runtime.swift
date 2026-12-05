@@ -43,6 +43,9 @@ final class CS3Runtime: ObservableObject {
 
     @Published private(set) var installState: InstallState
     @Published private(set) var activity: Activity? = nil
+    /// Counts the videos started: CloudStream work begun before the latest one stops at its
+    /// next step (`CS3Work`).
+    private(set) var playbackGeneration = 0
 
     private var engine: CS3Engine?
     private var web: CS3WebHost?
@@ -300,8 +303,11 @@ final class CS3Runtime: ObservableObject {
     // MARK: - Memory
 
     /// Before playback: the plugins are unloaded and the VM gives back what it can. The
-    /// converted plugins stay, so the next search loads them in a moment.
+    /// converted plugins stay, so the next search loads them in a moment. Searches and
+    /// catalogs still running stop at their next step instead of loading their plugin again
+    /// and going on beside the video.
     func releaseMemoryForPlayback() {
+        playbackGeneration += 1
         guard engineRunning else { return }
         releaseMemory(reason: "playback")
     }

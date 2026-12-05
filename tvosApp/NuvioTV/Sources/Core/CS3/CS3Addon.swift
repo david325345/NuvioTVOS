@@ -72,7 +72,15 @@ enum CS3Addon {
 
     // MARK: - Requests
 
+    /// Stops at its next step when a video starts meanwhile (`CS3Work`).
     static func reply(scraper: PluginScraperRecord, route: PluginAddonService.Route) async -> PluginAddonService.Reply {
+        let generation = await CS3Work.current
+        return await CS3Work.$generation.withValue(generation) {
+            await replyNow(scraper: scraper, route: route)
+        }
+    }
+
+    private static func replyNow(scraper: PluginScraperRecord, route: PluginAddonService.Route) async -> PluginAddonService.Reply {
         do {
             switch route.resource {
             case PluginResources.catalog:
@@ -91,6 +99,9 @@ enum CS3Addon {
                 return .notFound
             }
         } catch is CancellationError {
+            return .failure("Cancelled")
+        } catch is CS3Work.Stopped {
+            CS3Log.shared.add("\(scraper.name): \(route.resource) stopped as a video started", scraperID: scraper.id)
             return .failure("Cancelled")
         } catch {
             CS3Log.shared.add("\(scraper.name): \(route.resource) failed: \(error.localizedDescription)", scraperID: scraper.id, level: .error)
