@@ -109,7 +109,7 @@ enum PluginStreamDiscovery {
         }
         // A CloudStream extension runs in CS3Bridge's engine, not in JavaScript.
         if target.scraper.cs3 != nil {
-            return await CS3Streams.fetchGroup(target: target, type: type, videoID: videoID)
+            return await CS3Streams.fetchGroup(target: target, type: type, videoID: videoID, onPartial: onPartial)
         }
         guard let code = await PluginStore.shared.code(for: target.scraper) else {
             return group([], error: "The provider's code is not available. Refresh the repository.")

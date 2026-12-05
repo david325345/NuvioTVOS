@@ -16,15 +16,26 @@ enum CS3Streams {
 
     /// Stops at its next step when a video starts meanwhile (`CS3Work`), and searches again
     /// once the player closes, as Nuvio on Android TV does: the stream list fills in by itself.
+    /// The links found so far show through `onPartial` while the extension goes on.
     static func fetchGroup(
         target: PluginStreamDiscovery.Target,
         type: String,
-        videoID: String
+        videoID: String,
+        onPartial: (@Sendable (AddonStreamGroup) async -> Void)? = nil
     ) async -> AddonStreamGroup {
+        let addonID = target.groupID
+        let displayName = target.displayName
+        let report: (@Sendable ([NuvioStream]) async -> Void)? = onPartial.map { onPartial in
+            { @Sendable streams in
+                await onPartial(AddonStreamGroup(addonId: addonID, displayName: displayName, streams: streams, isLoading: true, error: nil))
+            }
+        }
         while true {
             let generation = await CS3Work.current
             let outcome = await CS3Work.$generation.withValue(generation) {
-                await fetchGroupNow(target: target, type: type, videoID: videoID)
+                await CS3Streams.$partialLinks.withValue(report) {
+                    await fetchGroupNow(target: target, type: type, videoID: videoID)
+                }
             }
             guard outcome.stopped else { return outcome.group }
             do {
@@ -60,7 +71,11 @@ enum CS3Streams {
             } else {
                 result = try await anyTitle(scraper, type: type, videoID: videoID)
             }
-            let streams = await DebridStreamPresentation.present(streams: self.streams(result, scraper: scraper))
+            let kept = Self.usable(result)
+            logLinks(result, usable: kept, scraper: scraper)
+            let streams = await DebridStreamPresentation.present(
+                streams: self.streams(kept, subtitles: result.subtitles, scraper: scraper)
+            )
             CS3Log.shared.add("\(scraper.name): \(streams.count) stream(s) for \(videoID)", scraperID: scraper.id)
             return group(streams, error: nil)
         } catch is CancellationError {
@@ -80,6 +95,9 @@ enum CS3Streams {
         }
     }
 
+    /// Where the links found so far go while an extension's links call goes on (`linksFound`).
+    @TaskLocal static var partialLinks: (@Sendable ([NuvioStream]) async -> Void)?
+
     /// Nothing to show, without it being an error (no match, no such episode).
     struct Miss: Error {
         let message: String
@@ -90,6 +108,8 @@ enum CS3Streams {
         var subtitles: [[String: Any]] = []
         /// Labels for links of several dubs of one episode.
         var labels: [String?] = []
+        /// How the extension's calls ended when not by themselves: "timed out", an error.
+        var notes: [String] = []
     }
 
     // MARK: - Its own titles
@@ -313,26 +333,56 @@ enum CS3Streams {
         return data.isEmpty ? nil : data
     }
 
+    /// The episode's links, from each of its data (dubs). Each call is given a key: the engine
+    /// tells of the links as it finds them (shown at once through `partialLinks`), and stops
+    /// the call when a video starts (`CS3Runtime.releaseMemoryForPlayback`). With a runtime
+    /// from before, the call goes on as it did and only its answer counts.
     static func loadLinks(_ scraper: PluginScraperRecord, data: [(data: String, label: String?)]) async throws -> Links {
         var result = Links()
         var failure: Error?
+        var cancelled = false
         let labelled = data.count > 1
+        let report = CS3Streams.partialLinks
+        let generation = CS3Work.generation
         for item in data {
+            let label = labelled ? item.label : nil
+            let key = UUID().uuidString
+            let earlier = result
+            await CS3Runtime.shared.watchLinks(key, generation: generation) { found in
+                guard let report else { return }
+                var shown = earlier
+                shown.links += found
+                shown.labels += Array(repeating: label, count: found.count)
+                let streams = CS3Streams.streams(shown, scraper: scraper)
+                Task { await report(await DebridStreamPresentation.present(streams: streams)) }
+            }
             do {
                 let answer = try await CS3Plugins.shared.call(
                     scraper,
                     "loadLinks",
-                    ["data": item.data, "timeoutMs": linksTimeoutMs],
+                    ["data": item.data, "timeoutMs": linksTimeoutMs, "progress": key],
                     timeout: Double(linksTimeoutMs) / 1000 + 90
                 )
                 let links = (answer["links"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
                 result.links += links
-                result.labels += Array(repeating: labelled ? item.label : nil, count: links.count)
+                result.labels += Array(repeating: label, count: links.count)
                 result.subtitles += (answer["subtitles"] as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
+                if (answer["cancelled"] as? Bool) == true {
+                    cancelled = true
+                } else if (answer["completed"] as? Bool) == false {
+                    result.notes.append("timed out after \(linksTimeoutMs / 1000) s")
+                }
+                if let error = answer["error"] as? String, !error.isEmpty {
+                    result.notes.append("error: \(error.prefix(160))")
+                }
             } catch {
                 failure = error
             }
+            await CS3Runtime.shared.endWatchingLinks(key)
+            if cancelled { break }
         }
+        // Stopped as a video started: searched again after it (CS3Work).
+        if cancelled { try await CS3Work.checkStillWanted() }
         if result.links.isEmpty, let failure { throw failure }
         return result
     }
@@ -584,20 +634,67 @@ enum CS3Streams {
 
     // MARK: - Streams
 
-    /// The extension's links as streams (through the plugins' stream decoder): name, source,
-    /// quality, the headers (Referer included) the player sends, the subtitles. Only http(s)
-    /// links, and none with DRM, as on Android.
-    static func streams(_ result: Links, scraper: PluginScraperRecord) -> [NuvioStream] {
-        var objects: [[String: Any]] = []
+    /// The links worth showing: http(s) only and none with DRM (as on Android), each address
+    /// once (big extensions find one through several servers), by quality, 4K first and the
+    /// extension's order within one. What was left out is counted, for the log.
+    struct Usable {
+        var links: [(link: [String: Any], label: String?)] = []
+        var notHTTP = 0
+        var drm = 0
+        var duplicates = 0
+    }
+
+    static func usable(_ result: Links) -> Usable {
+        var usable = Usable()
+        var seen = Set<String>()
         for (index, link) in result.links.enumerated() {
             guard let url = (link["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  url.hasPrefix("http://") || url.hasPrefix("https://"),
-                  link["drm"] == nil else { continue }
+                  url.hasPrefix("http://") || url.hasPrefix("https://") else {
+                usable.notHTTP += 1
+                continue
+            }
+            if let drm = link["drm"], !(drm is NSNull) {
+                usable.drm += 1
+                continue
+            }
+            guard seen.insert(url).inserted else {
+                usable.duplicates += 1
+                continue
+            }
+            usable.links.append((link: link, label: index < result.labels.count ? result.labels[index] : nil))
+        }
+        usable.links = usable.links.enumerated().sorted { first, second in
+            let (a, b) = (qualityRank(first.element.link), qualityRank(second.element.link))
+            return a != b ? a > b : first.offset < second.offset
+        }.map { $0.element }
+        return usable
+    }
+
+    /// A link's quality to sort by: CloudStream's number, none (-1) for "unknown" and "auto".
+    static func qualityRank(_ link: [String: Any]) -> Int {
+        guard let value = (link["quality"] as? NSNumber)?.intValue, value > 0, value != 400 else { return -1 }
+        return value
+    }
+
+    /// The extension's links as streams (through the plugins' stream decoder): name, source,
+    /// quality, the headers (Referer included) the player sends, the subtitles.
+    static func streams(_ result: Links, scraper: PluginScraperRecord) -> [NuvioStream] {
+        streams(usable(result), subtitles: result.subtitles, scraper: scraper)
+    }
+
+    static func streams(_ usable: Usable, subtitles: [[String: Any]], scraper: PluginScraperRecord) -> [NuvioStream] {
+        let subtitleObjects: [[String: Any]] = subtitles.compactMap { subtitle in
+            guard let url = subtitle["url"] as? String, !url.isEmpty else { return nil }
+            return ["url": url, "lang": (subtitle["lang"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Unknown"]
+        }
+        var objects: [[String: Any]] = []
+        for (link, dub) in usable.links {
+            guard let url = (link["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) else { continue }
             var object: [String: Any] = ["url": url]
             let name = (link["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             let source = (link["source"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             var label = name ?? source ?? scraper.name
-            if index < result.labels.count, let dub = result.labels[index], !dub.isEmpty {
+            if let dub, !dub.isEmpty {
                 label += " [\(dub)]"
             }
             object["name"] = label
@@ -608,14 +705,47 @@ enum CS3Streams {
                 headers["Referer"] = referer
             }
             if !headers.isEmpty { object["headers"] = headers }
-            let subtitles: [[String: Any]] = result.subtitles.compactMap { subtitle in
-                guard let url = subtitle["url"] as? String, !url.isEmpty else { return nil }
-                return ["url": url, "lang": (subtitle["lang"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Unknown"]
-            }
-            if !subtitles.isEmpty { object["subtitles"] = subtitles }
+            if !subtitleObjects.isEmpty { object["subtitles"] = subtitleObjects }
             objects.append(object)
         }
         return PluginStreamDiscovery.streams(from: objects, providerName: scraper.name, scraperID: scraper.id, logo: scraper.logo)
+    }
+
+    /// The CloudStream log's account of an extension's links: how many it found, which were
+    /// left out and why, how its calls ended, and per link its quality, type, server and the
+    /// headers it needs, to tell why one doesn't play.
+    static func logLinks(_ result: Links, usable: Usable, scraper: PluginScraperRecord) {
+        var left: [String] = []
+        if usable.notHTTP > 0 { left.append("\(usable.notHTTP) not http") }
+        if usable.drm > 0 { left.append("\(usable.drm) DRM") }
+        if usable.duplicates > 0 { left.append("\(usable.duplicates) duplicate\(usable.duplicates == 1 ? "" : "s")") }
+        var line = "\(scraper.name): links: \(result.links.count) from the extension, \(usable.links.count) kept"
+        if !left.isEmpty { line += " (\(left.joined(separator: ", ")))" }
+        if !result.notes.isEmpty { line += " · " + result.notes.joined(separator: " · ") }
+        CS3Log.shared.add(line, scraperID: scraper.id)
+        for (link, _) in usable.links.prefix(maxLoggedLinks) {
+            CS3Log.shared.add("  " + describe(link), scraperID: scraper.id)
+        }
+        if usable.links.count > maxLoggedLinks {
+            CS3Log.shared.add("  … and \(usable.links.count - maxLoggedLinks) more", scraperID: scraper.id)
+        }
+    }
+
+    static let maxLoggedLinks = 25
+
+    /// "1080p · M3U8 · megacloud.blog · Referer megacloud.blog · headers Origin, User-Agent".
+    static func describe(_ link: [String: Any]) -> String {
+        var parts: [String] = [qualityLabel((link["quality"] as? NSNumber)?.intValue) ?? "?"]
+        if let type = link["type"] as? String, !type.isEmpty { parts.append(type) }
+        let url = (link["url"] as? String).flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        parts.append(url?.host ?? "no server")
+        if let referer = link["referer"] as? String, !referer.isEmpty {
+            parts.append("Referer " + (URL(string: referer)?.host ?? referer))
+        }
+        let headers = ((link["headers"] as? [String: Any]) ?? [:]).keys.filter { $0.caseInsensitiveCompare("Referer") != .orderedSame }.sorted()
+        if !headers.isEmpty { parts.append("headers " + headers.joined(separator: ", ")) }
+        if let source = link["source"] as? String, !source.isEmpty { parts.append("“\(source)”") }
+        return parts.joined(separator: " · ")
     }
 
     /// CloudStream's quality number as text (`Qualities.getStringByInt`): 2160 is 4K, its
