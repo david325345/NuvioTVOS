@@ -14,26 +14,44 @@ enum CS3Streams {
     static let minTitleSimilarity = 0.5
     static let maxAlternativeTitles = 8
 
-    /// Stops at its next step when a video starts meanwhile (`CS3Work`).
+    /// Stops at its next step when a video starts meanwhile (`CS3Work`), and searches again
+    /// once the player closes, as Nuvio on Android TV does: the stream list fills in by itself.
     static func fetchGroup(
         target: PluginStreamDiscovery.Target,
         type: String,
         videoID: String
     ) async -> AddonStreamGroup {
-        let generation = await CS3Work.current
-        return await CS3Work.$generation.withValue(generation) {
-            await fetchGroupNow(target: target, type: type, videoID: videoID)
+        while true {
+            let generation = await CS3Work.current
+            let outcome = await CS3Work.$generation.withValue(generation) {
+                await fetchGroupNow(target: target, type: type, videoID: videoID)
+            }
+            guard outcome.stopped else { return outcome.group }
+            do {
+                while await CS3Work.videoPlaying {
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                }
+            } catch {
+                return outcome.group
+            }
+            CS3Log.shared.add("\(target.scraper.name): searching again after the video (\(videoID))", scraperID: target.scraper.id)
         }
+    }
+
+    private struct GroupOutcome {
+        var group: AddonStreamGroup
+        /// Stopped as a video started: not a result, searched again after it.
+        var stopped = false
     }
 
     private static func fetchGroupNow(
         target: PluginStreamDiscovery.Target,
         type: String,
         videoID: String
-    ) async -> AddonStreamGroup {
+    ) async -> GroupOutcome {
         let scraper = target.scraper
-        func group(_ streams: [NuvioStream], error: String?) -> AddonStreamGroup {
-            AddonStreamGroup(addonId: target.groupID, displayName: target.displayName, streams: streams, isLoading: false, error: error)
+        func group(_ streams: [NuvioStream], error: String?) -> GroupOutcome {
+            GroupOutcome(group: AddonStreamGroup(addonId: target.groupID, displayName: target.displayName, streams: streams, isLoading: false, error: error))
         }
         do {
             let result: Links
@@ -48,9 +66,11 @@ enum CS3Streams {
         } catch is CancellationError {
             return group([], error: nil)
         } catch is CS3Work.Stopped {
-            // Not remembered as a miss: Refresh in the stream list searches again.
+            // Not remembered as a miss: searched again once the player closes.
             CS3Log.shared.add("\(scraper.name): stopped as a video started (\(videoID))", scraperID: scraper.id)
-            return group([], error: nil)
+            var outcome = group([], error: nil)
+            outcome.stopped = true
+            return outcome
         } catch let miss as Miss {
             CS3Log.shared.add("\(scraper.name): \(miss.message) (\(videoID))", scraperID: scraper.id)
             return group([], error: nil)

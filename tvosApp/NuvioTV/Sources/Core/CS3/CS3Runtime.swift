@@ -46,6 +46,8 @@ final class CS3Runtime: ObservableObject {
     /// Counts the videos started: CloudStream work begun before the latest one stops at its
     /// next step (`CS3Work`).
     private(set) var playbackGeneration = 0
+    /// The player is on screen: stream searches stopped for it wait until it closes.
+    private(set) var isPlaying = false
 
     private var engine: CS3Engine?
     private var web: CS3WebHost?
@@ -308,8 +310,14 @@ final class CS3Runtime: ObservableObject {
     /// and going on beside the video.
     func releaseMemoryForPlayback() {
         playbackGeneration += 1
+        isPlaying = true
         guard engineRunning else { return }
         releaseMemory(reason: "playback")
+    }
+
+    /// The player closed: stream searches stopped for it run again.
+    func playbackEnded() {
+        isPlaying = false
     }
 
     func releaseMemory(reason: String) {
