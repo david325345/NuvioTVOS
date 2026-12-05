@@ -116,6 +116,7 @@ enum CS3Repository {
                 info.sections = known.sections
                 info.tmdb = known.tmdb
                 info.lang = known.lang
+                info.hasSettings = known.hasSettings
                 info.loadedVersion = known.loadedVersion
                 info.lastError = known.lastError
             }
