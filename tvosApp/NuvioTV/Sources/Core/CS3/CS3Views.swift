@@ -81,9 +81,20 @@ struct CS3ProgressScreen: View {
                 }
             }
             .padding(80)
+            .focusSection()
         }
-        .onAppear { cancelFocused = activity.cancellable }
-        .onChange(of: activity.cancellable) { _, cancellable in cancelFocused = cancellable }
+        // The app's gate disables everything under it, and a sheet or cover presented from there
+        // inherits that: without this its Cancel couldn't take focus.
+        .environment(\.isEnabled, true)
+        .defaultFocus($cancelFocused, true)
+        .onAppear { focusCancel(activity.cancellable) }
+        .onChange(of: activity.cancellable) { _, cancellable in focusCancel(cancellable) }
+    }
+
+    /// On the next turn of the run loop: the button has to be in the hierarchy first.
+    private func focusCancel(_ cancellable: Bool) {
+        guard cancellable else { return }
+        DispatchQueue.main.async { cancelFocused = true }
     }
 
     @FocusState private var cancelFocused: Bool
