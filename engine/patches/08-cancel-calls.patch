@@ -1,0 +1,140 @@
+diff --git a/packages/cs3_engine/engine/engine-core/src/main/kotlin/dev/akash/cs3engine/Engine.kt b/packages/cs3_engine/engine/engine-core/src/main/kotlin/dev/akash/cs3engine/Engine.kt
+index 1eb37ca..36b599a 100644
+--- a/packages/cs3_engine/engine/engine-core/src/main/kotlin/dev/akash/cs3engine/Engine.kt
++++ b/packages/cs3_engine/engine/engine-core/src/main/kotlin/dev/akash/cs3engine/Engine.kt
+@@ -24,10 +24,13 @@ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Deferred
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.Job
+ import kotlinx.coroutines.SupervisorJob
+ import kotlinx.coroutines.TimeoutCancellationException
+ import kotlinx.coroutines.async
++import kotlinx.coroutines.currentCoroutineContext
+ import kotlinx.coroutines.delay
++import kotlinx.coroutines.ensureActive
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.sync.Mutex
+ import kotlinx.coroutines.sync.withLock
+@@ -48,6 +51,8 @@ import java.util.concurrent.TimeoutException
+  * search{provider,query,page?}, load{provider,url}, loadLinks{provider,data,timeoutMs?,progress?},
+  * cancelLinks{key} (stops the loadLinks call whose progress is key: it answers with the links found so far and
+  * cancelled: true; false when no such call runs),
++ * cancelCall{key} (stops the mainPage, search or load call given that key: it answers with the error CallCancelled;
++ * one asked to stop before it began stops as it begins),
+  * setRepositories{repositories}, setClearances{sites: [{site, cookies: {name: value}, userAgent, browserOnly?}],
+  * moves?: {host: origin}},
+  * webReply{rid, ...the answer}, webCaptured{rid, url, method?}, webScript{rid, result}, webPage{rid, type, ...}.
+@@ -60,6 +65,7 @@ import java.util.concurrent.TimeoutException
+  * loadPlugin's and reloadPlugin's answers carry hasSettings.
+  * loadPlugin's url is where the extension was downloaded from; extensions can look it up.
+  * Provider calls also take plugin? (the extension's path) to tell same-named providers apart.
++ * mainPage, search and load also take key?, which cancelCall stops them by (the app went elsewhere).
+  * loadLinks's answer: links, subtitles, completed, error, and fullScreen: true when it ended with a full-screen window of
+  * its extension, one that showed during it and still shows or went within [QUIET_END_MS] (a game: the app ends a Play
+  * with no links quietly; a check the extension went on from doesn't count).
+@@ -226,16 +232,22 @@ class Engine(
+         "providers" -> providers.values.sortedBy { it.name }.map(::describe)
+         "mainPage" -> timed {
+             val api = provider(params)
+-            ui.call(pluginFile(api)) { mainPage(api, params.int("page", 1), params.optText("section")) }
++            cancellable(params.optText("key")) {
++                ui.call(pluginFile(api)) { mainPage(api, params.int("page", 1), params.optText("section")) }
++            }
+         }
+         "search" -> timed {
+             val api = provider(params)
+-            ui.call(pluginFile(api)) { search(api, params.text("query"), params.int("page", 1)) }
++            cancellable(params.optText("key")) {
++                ui.call(pluginFile(api)) { search(api, params.text("query"), params.int("page", 1)) }
++            }
+         }
+         "load" -> timed {
+             val api = provider(params)
+             val plugin = pluginFile(api)
+-            ui.call(plugin) { ui.personCall(plugin) { load(api, params.text("url"), plugin) } }
++            cancellable(params.optText("key")) {
++                ui.call(plugin) { ui.personCall(plugin) { load(api, params.text("url"), plugin) } }
++            }
+         }
+         "loadLinks" -> timed {
+             val api = provider(params)
+@@ -266,6 +278,7 @@ class Engine(
+         "closeUi" -> ui.close(params.int("session", -1), params.path("force").asBoolean(false))
+         "reloadPlugin" -> reloadPlugin(File(params.text("path")), params.optText("url"))
+         "cancelLinks" -> cancelLinks(params.text("key"))
++        "cancelCall" -> cancelCall(params.text("key"))
+         else -> throw IllegalArgumentException("unknown method '$method'")
+     }
+ 
+@@ -439,6 +452,8 @@ class Engine(
+                     sections += mapOf("name" to list.name, "items" to list.list.map(Mappers::searchItem))
+                 }
+             } catch (e: Exception) {
++                // Stopped by cancelCall: no more sections.
++                currentCoroutineContext().ensureActive()
+                 sections += mapOf("name" to data.name, "error" to (Json.rootCause(e).message ?: e.toString()))
+             }
+         }
+@@ -531,6 +546,52 @@ class Engine(
+         return true
+     }
+ 
++    /** A mainPage, search or load call stopped by cancelCall. */
++    class CallCancelled : RuntimeException("stopped: the app went elsewhere")
++
++    /** mainPage, search and load calls given a key, which cancelCall can stop. */
++    private val calls = ConcurrentHashMap<String, Job>()
++
++    /** Keys cancelCall named before their call began (the two cross on the way): those stop as they begin. */
++    private val cancelledEarly = Collections.synchronizedSet(LinkedHashSet<String>())
++
++    /**
++     * Runs [block] so that cancelCall{[key]} can stop it: the extension's code is cancelled where it suspends, and
++     * the call answers with [CallCancelled]. Without a key, it runs as it is.
++     */
++    private suspend fun <T> cancellable(key: String?, block: suspend () -> T): T {
++        if (key == null) return block()
++        if (cancelledEarly.remove(key)) throw CallCancelled()
++        val job = Job(currentCoroutineContext()[Job])
++        calls[key] = job
++        try {
++            return withContext(job) { block() }
++        } catch (e: CancellationException) {
++            // The caller's own cancellation goes on as it was; the key's is told as CallCancelled.
++            currentCoroutineContext().ensureActive()
++            if (job.isCancelled) throw CallCancelled()
++            throw e
++        } finally {
++            calls.remove(key, job)
++            job.complete()
++        }
++    }
++
++    /** Stops the call given [key]; one not begun yet stops as it begins. */
++    private fun cancelCall(key: String): Boolean {
++        val job = calls[key]
++        if (job == null) {
++            synchronized(cancelledEarly) {
++                cancelledEarly += key
++                // Keys of calls that never came: only the latest are kept.
++                while (cancelledEarly.size > MAX_EARLY_CANCELS) cancelledEarly.remove(cancelledEarly.first())
++            }
++            return false
++        }
++        job.cancel()
++        return true
++    }
++
+     /**
+      * Runs plugin code, giving up after [timeoutMs] even if it blocks its thread. Time the plugin spends waiting on the
+      * app's browser doesn't count ([BrokerClock]), nor, for a call the person waits on of [plugin]'s, the time its
+@@ -564,6 +625,8 @@ class Engine(
+         private const val LOAD_TIMEOUT_MS = 120_000L
+         /** How often a loadLinks call given progress tells of the links it found since. */
+         private const val LINKS_EVENT_MS = 500L
++        /** How many keys cancelCall keeps for calls that haven't begun. */
++        private const val MAX_EARLY_CANCELS = 64
+ 
+         /** See [quietEndMs]. */
+         const val QUIET_END_MS = 2_000L
