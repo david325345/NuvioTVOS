@@ -79,21 +79,33 @@ struct CS3UiNode: Equatable, Identifiable {
     // MARK: - Patterns drawn as one row (as SkyStream's sheet draws them)
 
     /// A toggle with one or two texts and nothing else (a checkbox and its label): one row.
-    var toggleRow: (toggle: CS3UiNode, title: String, subtitle: String?)? {
+    /// Its buttons beside it (a provider's "TEST") are [extras], drawn after the row.
+    var toggleRow: (toggle: CS3UiNode, title: String, subtitle: String?, extras: [CS3UiNode])? {
         guard kind == .row || kind == .column else { return nil }
         // A column holding only words counts as those words: a title and subtitle beside the toggle.
         let parts = children.flatMap { child -> [CS3UiNode] in
-            if child.kind == .column, !child.children.isEmpty, child.children.allSatisfy({ $0.kind == .text }) {
+            if child.kind == .column, !child.children.isEmpty, child.children.allSatisfy({ $0.kind == .text && !$0.tappable }) {
                 return child.children
             }
             return [child]
         }
         let toggles = parts.filter(\.isToggle)
-        let texts = parts.filter { $0.kind == .text && $0.words != nil }
-        guard toggles.count == 1, !texts.isEmpty, texts.count <= 2, toggles.count + texts.count == parts.count else { return nil }
+        let texts = parts.filter { $0.kind == .text && !$0.tappable && $0.words != nil }
+        let extras = kind == .row ? parts.filter(Self.isAction) : []
+        guard toggles.count == 1, !texts.isEmpty, texts.count <= 2, toggles.count + texts.count + extras.count == parts.count else { return nil }
         let toggle = toggles[0]
-        if let own = toggle.words { return (toggle, own, texts[0].words) }
-        return (toggle, texts[0].words ?? "", texts.count > 1 ? texts[1].words : nil)
+        if let own = toggle.words { return (toggle, own, texts[0].words, extras) }
+        return (toggle, texts[0].words ?? "", texts.count > 1 ? texts[1].words : nil, extras)
+    }
+
+    /// Something a row offers beside its toggle: a button, an icon button, a tappable text or card.
+    static func isAction(_ node: CS3UiNode) -> Bool {
+        switch node.kind {
+        case .button, .iconButton: return true
+        case .text, .image: return node.tappable
+        case .row, .column: return node.tappable
+        default: return false
+        }
     }
 
     /// A tappable group of texts and pictures (a card): its first text the title, its second the subtitle.

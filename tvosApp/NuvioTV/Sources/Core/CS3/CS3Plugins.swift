@@ -324,6 +324,35 @@ actor CS3Gate {
 enum CS3Work {
     @TaskLocal static var generation: Int?
 
+    /// What an engine call is for: the screen that asked for it stops it when it goes
+    /// (`CS3Runtime.stop(_:)`).
+    enum Purpose: Sendable, Equatable {
+        /// The search screen's search for these words.
+        case search(String)
+        /// A title's details page.
+        case details
+        /// A title's streams.
+        case streams
+
+        enum Kind: Sendable, Hashable { case search, details, streams }
+
+        var kind: Kind {
+            switch self {
+            case .search: return .search
+            case .details: return .details
+            case .streams: return .streams
+            }
+        }
+
+        /// The words a search is for, as the search screen compares them.
+        static func words(_ query: String) -> String {
+            query.trimmingCharacters(in: .whitespacesAndNewlines)
+                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        }
+    }
+
+    @TaskLocal static var purpose: Purpose?
+
     struct Stopped: LocalizedError {
         var errorDescription: String? { "stopped as a video started" }
     }

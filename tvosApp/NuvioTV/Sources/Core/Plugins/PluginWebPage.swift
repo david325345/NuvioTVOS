@@ -104,9 +104,6 @@ h3.section { margin: 14px 0 4px; font-size: 14px; color: var(--muted); }
   var state = null;
   var open = {};
   var logTimers = {};
-  // Providers that were on when the page opened: first in their repository (one turned on now moves
-  // there the next time, so a row doesn't jump away from the pointer).
-  var pinned = null;
   // CloudStream settings screens open on this page, by provider.
   var cs3Sessions = {};
 
@@ -138,12 +135,6 @@ h3.section { margin: 14px 0 4px; font-size: 14px; color: var(--muted); }
   function load() {
     return api('state').then(function (result) {
       if (!result.ok) return;
-      if (!pinned) {
-        pinned = {};
-        result.repositories.forEach(function (repo) {
-          repo.scrapers.forEach(function (scraper) { if (scraper.enabled) pinned[scraper.id] = true; });
-        });
-      }
       state = result;
       render();
     });
@@ -193,8 +184,9 @@ h3.section { margin: 14px 0 4px; font-size: 14px; color: var(--muted); }
       status
     ]);
     card.querySelector('input[type=checkbox]').checked = !!repo.developer;
-    var first = repo.scrapers.filter(function (scraper) { return pinned && pinned[scraper.id]; });
-    var rest = repo.scrapers.filter(function (scraper) { return !(pinned && pinned[scraper.id]); });
+    // The providers that are on first: one turned on or off moves there, or back, at once.
+    var first = repo.scrapers.filter(function (scraper) { return scraper.enabled; });
+    var rest = repo.scrapers.filter(function (scraper) { return !scraper.enabled; });
     first.concat(rest).forEach(function (scraper) { card.appendChild(renderScraper(scraper, repo)); });
     return card;
   }
@@ -392,15 +384,22 @@ h3.section { margin: 14px 0 4px; font-size: 14px; color: var(--muted); }
     var parts = [];
     (n.children || []).forEach(function (c) {
       var kids = c.children || [];
-      if (c.kind === 'column' && kids.length && kids.every(function (k) { return k.kind === 'text'; })) parts = parts.concat(kids);
+      if (c.kind === 'column' && kids.length && kids.every(function (k) { return k.kind === 'text' && !k.tappable; })) parts = parts.concat(kids);
       else parts.push(c);
     });
     var toggles = parts.filter(isToggle);
-    var texts = parts.filter(function (p) { return p.kind === 'text' && words(p); });
-    if (toggles.length !== 1 || !texts.length || texts.length > 2 || toggles.length + texts.length !== parts.length) return null;
+    var texts = parts.filter(function (p) { return p.kind === 'text' && !p.tappable && words(p); });
+    // Its buttons beside it (a provider's "TEST"), drawn after the row.
+    var extras = n.kind === 'row' ? parts.filter(isAction) : [];
+    if (toggles.length !== 1 || !texts.length || texts.length > 2 || toggles.length + texts.length + extras.length !== parts.length) return null;
     var t = toggles[0];
-    if (words(t)) return { toggle: t, title: words(t), subtitle: words(texts[0]) };
-    return { toggle: t, title: words(texts[0]) || '', subtitle: texts.length > 1 ? words(texts[1]) : null };
+    if (words(t)) return { toggle: t, title: words(t), subtitle: words(texts[0]), extras: extras };
+    return { toggle: t, title: words(texts[0]) || '', subtitle: texts.length > 1 ? words(texts[1]) : null, extras: extras };
+  }
+
+  function isAction(n) {
+    if (n.kind === 'button' || n.kind === 'iconButton') return true;
+    return !!n.tappable && (n.kind === 'text' || n.kind === 'image' || n.kind === 'row' || n.kind === 'column');
   }
 
   // A tappable group of texts and pictures (a card).
@@ -414,11 +413,11 @@ h3.section { margin: 14px 0 4px; font-size: 14px; color: var(--muted); }
     }
     if (!(n.children || []).every(readable)) return null;
     // Marks (an arrow, "›", "▼") go; a leading picture (an emoji, a tick) goes before the title.
-    var words = texts.filter(hasWords);
-    if (!words.length) return null;
-    var title = words[0];
+    var meaningful = texts.filter(hasWords);
+    if (!meaningful.length) return null;
+    var title = meaningful[0];
     if (!hasWords(texts[0]) && isPicture(texts[0])) title = texts[0] + ' ' + title;
-    return { title: title, subtitle: words.length > 1 ? words[1] : null };
+    return { title: title, subtitle: meaningful.length > 1 ? meaningful[1] : null };
   }
 
   function hasWords(text) { return /[\p{L}\p{N}]/u.test(text); }
@@ -495,7 +494,13 @@ h3.section { margin: 14px 0 4px; font-size: 14px; color: var(--muted); }
     var click = function () { act(session, n.id, 'click'); };
     if (isContainer(n)) {
       var row = toggleRow(n);
-      if (row) return toggleEl(session, row.toggle, row.title, row.subtitle);
+      if (row && !row.extras.length) return toggleEl(session, row.toggle, row.title, row.subtitle);
+      if (row) {
+        var withExtras = el('div', { class: 'cs3row' }, [toggleEl(session, row.toggle, row.title, row.subtitle)]);
+        withExtras.firstChild.style.flex = '1';
+        row.extras.forEach(function (x) { var v = renderNode(session, x, true, null); if (v) withExtras.appendChild(v); });
+        return withExtras;
+      }
       var tile = tappableTile(n);
       if (tile) return tileEl(tile.title, tile.subtitle, click);
       var image = tappableImage(n);

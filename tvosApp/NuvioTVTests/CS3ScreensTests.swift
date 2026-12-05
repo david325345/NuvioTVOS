@@ -46,11 +46,23 @@ final class CS3ScreensTests: XCTestCase {
         XCTAssertEqual(toggle.subtitle, "Only where a dub exists")
     }
 
-    func testARowWithAButtonIsNoToggleRow() {
+    func testAToggleRowKeepsItsButtonsBesideIt() throws {
+        let row = CS3UiNode(id: 1, kind: .row, children: [
+            CS3UiNode(id: 2, kind: .checkbox),
+            CS3UiNode(id: 3, kind: .text, text: "2Embed"),
+            CS3UiNode(id: 4, kind: .button, text: "TEST", tappable: true)
+        ])
+        let toggle = try XCTUnwrap(row.toggleRow)
+        XCTAssertEqual(toggle.toggle.id, 2)
+        XCTAssertEqual(toggle.title, "2Embed")
+        XCTAssertEqual(toggle.extras.map(\.id), [4])
+    }
+
+    func testARowWithAFieldIsNoToggleRow() {
         let row = CS3UiNode(id: 1, kind: .row, children: [
             CS3UiNode(id: 2, kind: .checkbox),
             CS3UiNode(id: 3, kind: .text, text: "Words"),
-            CS3UiNode(id: 4, kind: .button, text: "Reset", tappable: true)
+            CS3UiNode(id: 4, kind: .field)
         ])
         XCTAssertNil(row.toggleRow)
     }

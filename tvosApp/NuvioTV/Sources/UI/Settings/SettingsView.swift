@@ -20357,9 +20357,6 @@ private struct PluginsSettingsSection: View {
     @State private var syncSettingsToAccount = PluginSettingsSync.syncChoice() ?? false
     /// Repositories shown the other way than they start (see `isExpanded`).
     @State private var toggledRepositories: Set<String> = []
-    /// The providers that were on when Plugins opened: first in their repository, and shown even while
-    /// it's collapsed. One turned on now moves there the next time, so the focused row stays put.
-    @State private var installedFirst: Set<String>?
 
     /// A repository with more providers than this gets a Show / Hide row.
     static let collapsibleAbove = 3
@@ -20367,7 +20364,8 @@ private struct PluginsSettingsSection: View {
     static let collapsedAbove = 8
 
     private var scrapersByRepository: [String: [PluginScraperRecord]] {
-        let installed = installedFirst ?? []
+        // The providers that are on first: one turned on or off moves there, or back, at once.
+        let installed = Set(store.state.scrapers.filter(\.enabled).map(\.id))
         // Stable: the repository's own order within each part.
         let ordered = store.state.scrapers.filter { installed.contains($0.id) }
             + store.state.scrapers.filter { !installed.contains($0.id) }
@@ -20529,7 +20527,7 @@ private struct PluginsSettingsSection: View {
                     }
 
                     // Collapsed, the installed ones still show, so they needn't be looked for.
-                    let shown = expanded ? scrapers : scrapers.filter { installedFirst?.contains($0.id) == true }
+                    let shown = expanded ? scrapers : scrapers.filter(\.enabled)
                     if !shown.isEmpty {
                         // Built as they scroll into view: a CloudStream repository has dozens.
                         LazyVStack(spacing: 12) {
@@ -20557,9 +20555,6 @@ private struct PluginsSettingsSection: View {
         .onAppear {
             store.ensureLoaded()
             syncSettingsToAccount = PluginSettingsSync.syncChoice() ?? false
-            if installedFirst == nil {
-                installedFirst = Set(store.state.scrapers.filter(\.enabled).map(\.id))
-            }
         }
         .onReceive(NotificationCenter.default.publisher(for: PluginSettingsSync.syncedFromAccountNotification)) { _ in
             // An account pull may have turned the choice on or off.
@@ -21272,7 +21267,18 @@ private struct CS3NodeView: View {
     @ViewBuilder
     private var container: some View {
         if let row = node.toggleRow {
-            CS3ToggleRowView(toggle: row.toggle, title: row.title, subtitle: row.subtitle, screen: screen, accentColor: accentColor)
+            if row.extras.isEmpty {
+                CS3ToggleRowView(toggle: row.toggle, title: row.title, subtitle: row.subtitle, screen: screen, accentColor: accentColor)
+            } else {
+                // The toggle with its words, its buttons beside it.
+                HStack(spacing: 14) {
+                    CS3ToggleRowView(toggle: row.toggle, title: row.title, subtitle: row.subtitle, screen: screen, accentColor: accentColor)
+                        .frame(maxWidth: .infinity)
+                    ForEach(row.extras) { extra in
+                        CS3NodeView(node: extra, label: nil, inRow: true, screen: screen, accentColor: accentColor)
+                    }
+                }
+            }
         } else if let tile = node.tappableTile {
             if inRow && tile.subtitle == nil {
                 // A row's "Save" beside its title: a pill, as a button there.

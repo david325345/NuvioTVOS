@@ -955,14 +955,18 @@ struct ContentView: View {
                 liftProfileGate()
             }
         }
-        .onChange(of: selectedTab) { _, tab in
+        .onChange(of: selectedTab) { oldTab, tab in
             partySourceNavigationRevision &+= 1
+            // CloudStream searches stop once the search screen is left: nobody waits for them (CS3Bridge).
+            if oldTab == .search, tab != .search { CS3Runtime.shared.stop([.search]) }
             if isPreparingProfile, tab != .home, tab != .profile {
                 liftProfileGate(generation: profileGateGeneration)
             }
         }
         .onChange(of: activeScreen) { oldScreen, newScreen in
             TVHomeDebugTrace.log("app.activeScreen changed from \(oldScreen) to \(newScreen)")
+            // A title opened from the search screen covers it: its CloudStream searches stop too.
+            if oldScreen == .main, newScreen != .main, selectedTab == .search { CS3Runtime.shared.stop([.search]) }
             if oldScreen.isPlayer, !newScreen.isPlayer,
                let transitionID = watchPartyOwner.incomingMediaTransition?.id {
                 watchPartyOwner.cancelIncomingMediaTransition(transitionID)

@@ -75,8 +75,21 @@ enum CS3Addon {
     /// Stops at its next step when a video starts meanwhile (`CS3Work`).
     static func reply(scraper: PluginScraperRecord, route: PluginAddonService.Route) async -> PluginAddonService.Reply {
         let generation = await CS3Work.current
+        // A search stops when the search screen goes or looks for other words, a title's details
+        // when its page goes (`CS3Runtime.stop(_:)`); main pages run on, kept for the next time.
+        let purpose: CS3Work.Purpose?
+        switch route.resource {
+        case PluginResources.catalog:
+            purpose = route.extra["search"].map { CS3Work.Purpose.search(CS3Work.Purpose.words($0)) }
+        case PluginResources.meta:
+            purpose = .details
+        default:
+            purpose = nil
+        }
         return await CS3Work.$generation.withValue(generation) {
-            await replyNow(scraper: scraper, route: route)
+            await CS3Work.$purpose.withValue(purpose) {
+                await replyNow(scraper: scraper, route: route)
+            }
         }
     }
 

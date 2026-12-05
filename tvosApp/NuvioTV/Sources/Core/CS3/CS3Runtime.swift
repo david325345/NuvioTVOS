@@ -18,10 +18,10 @@ final class CS3Runtime: ObservableObject {
     /// for Nuvio", which prints these values). The VM in Vendor/OpenJDKRuntime is the same
     /// VM build, from the release that first had it (r1).
     enum Release {
-        static let tag = "cs3-runtime-r3"
-        static let url = URL(string: "https://github.com/david325345/NuvioTVOS/releases/download/cs3-runtime-r3/cs3-runtime.zip")!
-        static let sha256 = "236c5f5c2fe6240bbd342bf711399e4597c6eb9e502b849cead0dda46ba4f9e8"
-        static let size: Int64 = 38_539_735
+        static let tag = "cs3-runtime-r4"
+        static let url = URL(string: "https://github.com/david325345/NuvioTVOS/releases/download/cs3-runtime-r4/cs3-runtime.zip")!
+        static let sha256 = "4f0d28ed183bfbf344e26fa4ecc505a206ef5f61d636c3c00ec19e2be871a7de"
+        static let size: Int64 = 38_561_297
     }
 
     enum InstallState: Equatable {
@@ -65,6 +65,15 @@ final class CS3Runtime: ObservableObject {
     }
 
     private var linkWatchers: [String: LinkWatcher] = [:]
+
+    /// Engine calls running that can be stopped (the engine's cancelCall, or cancelLinks for a
+    /// links call): by their key, with what they are for (`CS3Work.purpose`).
+    private struct Stoppable {
+        let method: String
+        let purpose: CS3Work.Purpose?
+    }
+
+    private var stoppable: [String: Stoppable] = [:]
     /// Conversions cancelled on the overlay: the engine finishes them without it.
     private var cancelledPaths: Set<String> = []
 
@@ -308,20 +317,54 @@ final class CS3Runtime: ObservableObject {
             try await install()
         }
         let engine = try ensureEngine()
+        // A search, main page or details call gets a key, and a links call has its progress key:
+        // the engine stops it when the task waiting for it is cancelled, or the screen that asked
+        // for it goes (`stop(_:)`).
+        var params = params
+        let key: String?
+        if Self.keyedMethods.contains(method) {
+            let made = UUID().uuidString
+            params["key"] = made
+            key = made
+        } else if method == "loadLinks" {
+            key = params["progress"] as? String
+        } else {
+            key = nil
+        }
+        if let key {
+            // One nobody waits for any more isn't begun.
+            try Task.checkCancellation()
+            stoppable[key] = Stoppable(method: method, purpose: CS3Work.purpose)
+        }
+        defer { if let key { stoppable[key] = nil } }
         nextID += 1
         let request: [String: Any] = ["id": nextID, "method": method, "params": params]
         let data = try JSONSerialization.data(withJSONObject: request)
         guard let body = String(data: data, encoding: .utf8) else { throw CS3Error("\(method): the request is not text") }
-        let raw: String = try await withCheckedThrowingContinuation { continuation in
-            let once = CS3Once()
-            engine.send(body) { response in
-                if once.claim() { continuation.resume(returning: response) }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
-                if once.claim() {
-                    continuation.resume(throwing: CS3Error("\(method): no answer in \(Int(timeout)) s"))
+        let answer = CS3PendingAnswer()
+        func sent() async throws -> String {
+            try await withCheckedThrowingContinuation { continuation in
+                guard answer.wait(continuation) else { return }
+                engine.send(body) { response in
+                    answer.finish(.success(response))
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+                    answer.finish(.failure(CS3Error("\(method): no answer in \(Int(timeout)) s")))
                 }
             }
+        }
+        let raw: String
+        if let key {
+            raw = try await withTaskCancellationHandler {
+                try await sent()
+            } onCancel: {
+                // Nobody waits for it now: answered at once, and the engine stops the extension's work.
+                answer.finish(.failure(CancellationError()))
+                Task { @MainActor in CS3Runtime.shared.stopCall(key, method: method) }
+            }
+        } else {
+            // The rest (loading, unloading, settings screens) is answered as it is.
+            raw = try await sent()
         }
         guard let object = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] else {
             throw CS3Error("\(method): not JSON: \(raw.prefix(200))")
@@ -329,10 +372,38 @@ final class CS3Runtime: ObservableObject {
         if let error = object["error"] as? [String: Any] {
             let type = (error["type"] as? String) ?? "Error"
             let message = (error["message"] as? String) ?? ""
+            // Stopped (`stop(_:)`): as a cancelled task, not an extension's failure.
+            if type.hasSuffix("CallCancelled") { throw CancellationError() }
             throw CS3Error("\(type): \(message)", type: type)
         }
         if let result = object["result"] as? [String: Any] { return result }
         return ["value": object["result"] ?? NSNull()]
+    }
+
+    /// The engine calls that take a key, for cancelCall (runtime r4 on).
+    private static let keyedMethods: Set<String> = ["search", "mainPage", "load"]
+
+    /// Stops the running engine calls made for [purposes] (a screen that asked for them went):
+    /// how many there were.
+    @discardableResult
+    func stop(_ purposes: Set<CS3Work.Purpose.Kind>, except keep: ((CS3Work.Purpose) -> Bool)? = nil) -> Int {
+        let keys = stoppable.compactMap { entry -> String? in
+            guard let purpose = entry.value.purpose, purposes.contains(purpose.kind), keep?(purpose) != true else { return nil }
+            return entry.key
+        }
+        for key in keys {
+            if let call = stoppable[key] { stopCall(key, method: call.method) }
+        }
+        if !keys.isEmpty { log("stopped \(keys.count) call\(keys.count == 1 ? "" : "s") nobody waits for now") }
+        return keys.count
+    }
+
+    private func stopCall(_ key: String, method: String) {
+        guard engineRunning else { return }
+        let stopMethod = method == "loadLinks" ? "cancelLinks" : "cancelCall"
+        Task { @MainActor in
+            _ = try? await self.call(stopMethod, ["key": key], timeout: 10)
+        }
     }
 
     /// The name conversion progress shows for a plugin file.
@@ -516,17 +587,40 @@ struct CS3Error: LocalizedError, Equatable {
     var errorDescription: String? { message }
 }
 
-/// True for the first caller only (an engine call's answer or its timeout).
-final class CS3Once: @unchecked Sendable {
+/// An engine call's answer: the first of its response, its timeout and its task's cancellation.
+final class CS3PendingAnswer: @unchecked Sendable {
     private let lock = NSLock()
-    private var done = false
+    private var continuation: CheckedContinuation<String, Error>?
+    private var finished = false
+    /// One that came before the wait began (its task cancelled first).
+    private var early: Result<String, Error>?
 
-    func claim() -> Bool {
+    /// Waits for the answer; false when it came already (cancelled before), and the wait is over.
+    func wait(_ continuation: CheckedContinuation<String, Error>) -> Bool {
         lock.lock()
-        defer { lock.unlock() }
-        if done { return false }
-        done = true
+        if finished {
+            let result = early ?? .failure(CancellationError())
+            lock.unlock()
+            continuation.resume(with: result)
+            return false
+        }
+        self.continuation = continuation
+        lock.unlock()
         return true
+    }
+
+    func finish(_ result: Result<String, Error>) {
+        lock.lock()
+        guard !finished else {
+            lock.unlock()
+            return
+        }
+        finished = true
+        let waiting = continuation
+        continuation = nil
+        if waiting == nil { early = result }
+        lock.unlock()
+        waiting?.resume(with: result)
     }
 }
 
