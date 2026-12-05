@@ -7921,6 +7921,7 @@ private struct IntegrationSettingsView: View {
             ) {
                 PluginsSettingsSection(accentColor: accentColor)
             }
+            .cs3BusyGate()
             .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .onChange(of: traktViewModel.mode) { _, mode in
@@ -20358,10 +20359,13 @@ private struct PluginsSettingsSection: View {
         }
         .sheet(item: $testScraper) { scraper in
             PluginTestSheet(scraper: scraper, accentColor: accentColor)
+                .cs3BusyGate()
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
         .sheet(isPresented: $showingWebSetup) {
+            // Turning on a CloudStream extension in the browser converts it while this is up.
             PluginWebSetupSheet(accentColor: accentColor)
+                .cs3BusyGate()
                 .modifier(ClearPresentationBackgroundIfAvailable())
         }
     }

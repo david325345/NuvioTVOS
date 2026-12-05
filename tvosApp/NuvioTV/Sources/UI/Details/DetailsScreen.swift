@@ -486,6 +486,9 @@ struct DetailsScreen: View {
                     }
                 )
                 .ignoresSafeArea()
+                // A CloudStream extension updated since it was converted is converted again
+                // as it searches: its progress over the picker, not behind it.
+                .cs3BusyGate()
             } else {
                 Color.black.ignoresSafeArea()
             }

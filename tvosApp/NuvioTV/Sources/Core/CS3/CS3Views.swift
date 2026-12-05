@@ -23,6 +23,15 @@ struct CS3BusyGate<Content: View>: View {
     }
 }
 
+extension View {
+    /// The CS3Bridge progress over a full-screen cover or a sheet: the app's own gate sits under
+    /// every presented screen, so one that can start a conversion (Plugins, a plugin's test,
+    /// the stream picker) carries its own.
+    func cs3BusyGate() -> some View {
+        CS3BusyGate { self }
+    }
+}
+
 /// The progress of what CS3Bridge does: a title, a line, a bar and the time it takes.
 struct CS3ProgressScreen: View {
     let activity: CS3Runtime.Activity
