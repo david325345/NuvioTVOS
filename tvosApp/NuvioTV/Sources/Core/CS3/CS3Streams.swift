@@ -33,8 +33,10 @@ enum CS3Streams {
         while true {
             let generation = await CS3Work.current
             let outcome = await CS3Work.$generation.withValue(generation) {
-                await CS3Streams.$partialLinks.withValue(report) {
-                    await fetchGroupNow(target: target, type: type, videoID: videoID)
+                await CS3Work.$purpose.withValue(.streams) {
+                    await CS3Streams.$partialLinks.withValue(report) {
+                        await fetchGroupNow(target: target, type: type, videoID: videoID)
+                    }
                 }
             }
             guard outcome.stopped else { return outcome.group }
