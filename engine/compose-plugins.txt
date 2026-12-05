@@ -1,0 +1,11 @@
+# Extensions whose settings screens are written with Jetpack Compose: the Compose stand-in's checks
+# (engine.yml) convert them, check every Compose member they use is there, and open their settings.
+StreamPlay https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/builds/StreamPlay.cs3
+ShowBox https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/builds/ShowBox.cs3
+StremioX https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/builds/StremioX.cs3
+SuperStream https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/builds/SuperStream.cs3
+TorraStream https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/builds/TorraStream.cs3
+Ultima https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/builds/Ultima.cs3
+AnimePahe https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/builds/AnimePahe.cs3
+Aniworld https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/builds/Aniworld.cs3
+CineStream https://raw.githubusercontent.com/SaurabhKaperwan/CSX/builds/CineStream.cs3

@@ -1,0 +1,24 @@
+diff --git a/packages/cs3_engine/engine/engine-jvm/build.gradle.kts b/packages/cs3_engine/engine/engine-jvm/build.gradle.kts
+index 5cf5d5a..328c64f 100644
+--- a/packages/cs3_engine/engine/engine-jvm/build.gradle.kts
++++ b/packages/cs3_engine/engine/engine-jvm/build.gradle.kts
+@@ -15,6 +15,8 @@ dependencies {
+     implementation(project(":android-stubs"))
+     implementation(project(":framework-gen"))
+     implementation(project(":ui-core"))
++    // Compose's runtime and the stand-in of the rest (CS3Bridge): extensions' settings screens written with Compose.
++    implementation(project(":compose-shim"))
+     // The converter alone; dex-tools would add the dex2jar command-line tools (smali, jasmin, ANTLR).
+     implementation("de.femtopedia.dex2jar:dex-translator:2.4.38")
+     implementation("org.ow2.asm:asm:9.10.1")
+diff --git a/packages/cs3_engine/engine/settings.gradle.kts b/packages/cs3_engine/engine/settings.gradle.kts
+index 5a67385..2035b81 100644
+--- a/packages/cs3_engine/engine/settings.gradle.kts
++++ b/packages/cs3_engine/engine/settings.gradle.kts
+@@ -20,3 +20,6 @@ dependencyResolutionManagement {
+ rootProject.name = "cs3-engine"
+ 
+ include(":android-stubs", ":app-shims", ":engine-core", ":engine-jvm", ":framework-gen", ":ui-core")
++
++// CS3Bridge: a stand-in of Jetpack Compose, for extensions whose settings screens are written with it.
++include(":compose-shim")
