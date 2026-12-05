@@ -21118,7 +21118,18 @@ private struct CS3NodeView: View {
     @ViewBuilder
     private var container: some View {
         if let row = node.toggleRow {
-            CS3ToggleRowView(toggle: row.toggle, title: row.title, subtitle: row.subtitle, screen: screen, accentColor: accentColor)
+            if row.extras.isEmpty {
+                CS3ToggleRowView(toggle: row.toggle, title: row.title, subtitle: row.subtitle, screen: screen, accentColor: accentColor)
+            } else {
+                // The toggle with its words, its buttons beside it.
+                HStack(spacing: 14) {
+                    CS3ToggleRowView(toggle: row.toggle, title: row.title, subtitle: row.subtitle, screen: screen, accentColor: accentColor)
+                        .frame(maxWidth: .infinity)
+                    ForEach(row.extras) { extra in
+                        CS3NodeView(node: extra, label: nil, inRow: true, screen: screen, accentColor: accentColor)
+                    }
+                }
+            }
         } else if let tile = node.tappableTile {
             if inRow && tile.subtitle == nil {
                 // A row's "Save" beside its title: a pill, as a button there.
