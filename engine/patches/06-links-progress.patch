@@ -1,0 +1,138 @@
+diff --git a/packages/cs3_engine/engine/engine-core/src/main/kotlin/dev/akash/cs3engine/Engine.kt b/packages/cs3_engine/engine/engine-core/src/main/kotlin/dev/akash/cs3engine/Engine.kt
+index bc6f511..1eb37ca 100644
+--- a/packages/cs3_engine/engine/engine-core/src/main/kotlin/dev/akash/cs3engine/Engine.kt
++++ b/packages/cs3_engine/engine/engine-core/src/main/kotlin/dev/akash/cs3engine/Engine.kt
+@@ -27,6 +27,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+ import kotlinx.coroutines.SupervisorJob
+ import kotlinx.coroutines.TimeoutCancellationException
+ import kotlinx.coroutines.async
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
+ import kotlinx.coroutines.sync.Mutex
+ import kotlinx.coroutines.sync.withLock
+ import kotlinx.coroutines.withContext
+@@ -43,7 +45,9 @@ import java.util.concurrent.TimeoutException
+  *     {"id": 1, "result": {...}}   or   {"id": 1, "error": {"type": ..., "message": ..., "trace": ...}}
+  *
+  * Methods: hello, loadPlugin{path,url?}, unloadPlugin{path}, providers, mainPage{provider,page?,section?},
+- * search{provider,query,page?}, load{provider,url}, loadLinks{provider,data,timeoutMs?},
++ * search{provider,query,page?}, load{provider,url}, loadLinks{provider,data,timeoutMs?,progress?},
++ * cancelLinks{key} (stops the loadLinks call whose progress is key: it answers with the links found so far and
++ * cancelled: true; false when no such call runs),
+  * setRepositories{repositories}, setClearances{sites: [{site, cookies: {name: value}, userAgent, browserOnly?}],
+  * moves?: {host: origin}},
+  * webReply{rid, ...the answer}, webCaptured{rid, url, method?}, webScript{rid, result}, webPage{rid, type, ...}.
+@@ -66,6 +70,8 @@ import java.util.concurrent.TimeoutException
+  *
+  * Events go out unprompted, through [HostHooks.event], as they happen:
+  *
++ *     {"event": "linksFound", "key": ..., "links": [...]}   a loadLinks call given progress (its key) found these
++ *         links since its last such event (every half second at most); its answer still carries them all.
+  *     {"event": "repositoryAdded", "url": ..., "name": ..., "iconUrl": ..., "plugin": <the adding extension's path>}
+  *     {"event": "webRequest", "rid": ..., "op": ..., "url": ..., ...}   an extension needs the app's browser:
+  *         op "solve" (failed?: {name: value}, the clearance the request met the check with, which has lapsed):
+@@ -235,7 +241,9 @@ class Engine(
+             val api = provider(params)
+             val plugin = pluginFile(api)
+             ui.call(plugin) {
+-                ui.personCall(plugin) { loadLinks(api, params.text("data"), params.long("timeoutMs", 30_000), plugin) }
++                ui.personCall(plugin) {
++                    loadLinks(api, params.text("data"), params.long("timeoutMs", 30_000), plugin, params.optText("progress"))
++                }
+             }
+         }
+         "setRepositories" -> setRepositories(params.path("repositories"))
+@@ -257,6 +265,7 @@ class Engine(
+         "uiAction" -> ui.act(params.int("session", -1), params.int("node", -1), params.text("action"), params.value("value"))
+         "closeUi" -> ui.close(params.int("session", -1), params.path("force").asBoolean(false))
+         "reloadPlugin" -> reloadPlugin(File(params.text("path")), params.optText("url"))
++        "cancelLinks" -> cancelLinks(params.text("key"))
+         else -> throw IllegalArgumentException("unknown method '$method'")
+     }
+ 
+@@ -453,23 +462,43 @@ class Engine(
+      * app (Phase 7c's §4): the window was the call, a game. One the extension went on from, a check before its links,
+      * leaves "No streams found" to say so.
+      */
+-    private suspend fun loadLinks(api: MainAPI, data: String, timeoutMs: Long, plugin: File?): Map<String, Any?> {
++    private suspend fun loadLinks(api: MainAPI, data: String, timeoutMs: Long, plugin: File?, progress: String? = null): Map<String, Any?> {
+         val since = ui.now()
+         val links = Collections.synchronizedList(mutableListOf<Map<String, Any?>>())
+         val subtitles = Collections.synchronizedList(mutableListOf<Map<String, Any?>>())
+         val call = pluginScope.async {
+             api.loadLinks(data, false, { subtitles += Mappers.subtitle(it) }, { links += Mappers.link(it) })
+         }
++        // With progress: the links as they come (linksFound), and cancelLinks can stop the call.
++        val running = progress?.let { key -> LinkCall(call).also { linkCalls[key] = it } }
++        val reporter = progress?.let { key ->
++            pluginScope.launch {
++                var sent = 0
++                while (true) {
++                    delay(LINKS_EVENT_MS)
++                    val fresh = synchronized(links) { if (links.size > sent) links.subList(sent, links.size).toList() else emptyList() }
++                    if (fresh.isEmpty()) continue
++                    sent += fresh.size
++                    emit("linksFound", mapOf("key" to key, "links" to fresh))
++                }
++            }
++        }
+         var failure: Throwable? = null
+         val finished = try {
+-            BrokerClock.shared.await(call, timeoutMs, standStill = standStill(plugin)).also { finished -> if (finished) call.await() }
++            BrokerClock.shared.await(call, timeoutMs, standStill = standStill(plugin)).also { finished ->
++                if (finished && running?.cancelled != true) call.await()
++            }
+         } catch (e: CancellationException) {
+-            throw e
++            // Stopped by cancelLinks: answered with what it found; any other cancellation is the caller's.
++            if (running?.cancelled != true) throw e
++            true
+         } catch (t: Throwable) {
+             failure = t
+             false
+         } finally {
+             call.cancel()
++            reporter?.cancel()
++            if (progress != null && running != null) linkCalls.remove(progress, running)
+         }
+         val found = synchronized(links) { links.toList() }
+         if (failure != null && found.isEmpty()) throw failure
+@@ -479,10 +508,29 @@ class Engine(
+             "completed" to finished,
+             "error" to failure?.let { Json.rootCause(it).message ?: it.toString() },
+         )
++        if (running?.cancelled == true) answer["cancelled"] = true
+         if (plugin != null && ui.fullScreenEndedWith(plugin, since, quietEndMs)) answer["fullScreen"] = true
+         return answer
+     }
+ 
++    /** A loadLinks call given progress, which cancelLinks can stop. */
++    private class LinkCall(val call: Deferred<*>) {
++        @Volatile var cancelled = false
++    }
++
++    private val linkCalls = ConcurrentHashMap<String, LinkCall>()
++
++    /**
++     * Stops the loadLinks call whose progress is [key] (the app started a video, or went elsewhere): the extension's
++     * code is cancelled where it suspends, and the call answers with the links found so far.
++     */
++    private fun cancelLinks(key: String): Boolean {
++        val running = linkCalls[key] ?: return false
++        running.cancelled = true
++        running.call.cancel()
++        return true
++    }
++
+     /**
+      * Runs plugin code, giving up after [timeoutMs] even if it blocks its thread. Time the plugin spends waiting on the
+      * app's browser doesn't count ([BrokerClock]), nor, for a call the person waits on of [plugin]'s, the time its
+@@ -514,6 +562,8 @@ class Engine(
+         private const val CALL_TIMEOUT_MS = 60_000L
+         private const val MAIN_PAGE_TIMEOUT_MS = 30_000L
+         private const val LOAD_TIMEOUT_MS = 120_000L
++        /** How often a loadLinks call given progress tells of the links it found since. */
++        private const val LINKS_EVENT_MS = 500L
+ 
+         /** See [quietEndMs]. */
+         const val QUIET_END_MS = 2_000L
