@@ -108,8 +108,36 @@ struct CS3UiNode: Equatable, Identifiable {
             }
             return node.kind == .image || node.kind == .other
         }
-        guard children.allSatisfy(readable), let title = texts.first else { return nil }
-        return (title, texts.count > 1 ? texts[1] : nil)
+        guard children.allSatisfy(readable) else { return nil }
+        // Marks (an arrow, "›", "▼") go; a leading picture (an emoji, a tick) goes before the title.
+        let words = texts.filter(Self.hasWords)
+        guard let first = words.first else { return nil }
+        var title = first
+        if let mark = texts.first, !Self.hasWords(mark), Self.isPicture(mark) { title = "\(mark) \(first)" }
+        return (title, words.count > 1 ? words[1] : nil)
+    }
+
+    /// Whether [text] has letters or digits (and isn't only a mark or an emoji).
+    static func hasWords(_ text: String) -> Bool {
+        text.contains { $0.isLetter || $0.isNumber }
+    }
+
+    /// An emoji or a tick: a picture that says something beside a title, unlike an arrow.
+    static func isPicture(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            scalar.value >= 0x2100 && (scalar.properties.isEmojiPresentation || scalar.properties.isEmoji)
+                || ["\u{2713}", "\u{2714}", "\u{2611}"].contains(Character(scalar))
+        }
+    }
+
+    /// The SF Symbol of a tappable text that's only an arrow (a page's "‹" back), if it is one.
+    static func arrowSymbol(_ text: String?) -> String? {
+        switch text?.trimmingCharacters(in: .whitespaces) {
+        case "\u{2039}", "<", "\u{2190}", "\u{25C0}", "\u{276E}": return "chevron.left"
+        case "\u{203A}", ">", "\u{2192}", "\u{25B6}", "\u{276F}": return "chevron.right"
+        case "\u{00D7}", "\u{2715}", "\u{2716}", "x", "X": return "xmark"
+        default: return nil
+        }
     }
 
     /// A tappable group holding only pictures, one of them labelled ("Save and Reload"): its label.
