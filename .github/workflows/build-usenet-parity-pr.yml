@@ -1,0 +1,58 @@
+name: Usenet parity PR check (fork)
+
+# Fork only, never part of the PR: runs the Usenet engine's tests and the playback policy's
+# on the usenet-ios-parity change (the test IPA is built from nuvio-test-main).
+on:
+  push:
+    branches: [usenet-ios-parity-ci]
+  workflow_dispatch:
+
+jobs:
+  pr-tests:
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install Tuist
+        run: brew install tuist
+      - name: Generate Xcode project
+        run: tuist generate --path tvosApp --no-open
+      - name: The Usenet engine's and the playback policy's tests
+        env:
+          NUVIO_TEST_ARTIFACTS: ${{ runner.temp }}/nuvio-tests
+          NUVIO_DERIVED_DATA: ${{ runner.temp }}/NuvioTVDerivedData
+        run: |
+          set -o pipefail
+          report() {
+            grep -E "error: |failed \(" "$NUVIO_TEST_ARTIFACTS/xcodebuild.log" 2>/dev/null \
+              | grep -v "produced no further output" \
+              | sort -u | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+          }
+          trap 'report' ERR
+          bash scripts/test-tvos.sh \
+            -only-testing:NuvioTVTests/UsenetSubtitleFilesTests \
+            -only-testing:NuvioTVTests/UsenetPredictedRarTests \
+            -only-testing:NuvioTVTests/UsenetStartupReadsTests \
+            -only-testing:NuvioTVTests/UsenetDiscFolderTests \
+            -only-testing:NuvioTVTests/UsenetArchiveLookTests \
+            -only-testing:NuvioTVTests/UsenetAvailabilityTests \
+            -only-testing:NuvioTVTests/UsenetCoreTests \
+            -only-testing:NuvioTVTests/UsenetFormatTests \
+            -only-testing:NuvioTVTests/UsenetLayoutTests \
+            -only-testing:NuvioTVTests/UsenetNZBCacheTests \
+            -only-testing:NuvioTVTests/UsenetNZBTests \
+            -only-testing:NuvioTVTests/UsenetNestedRarTests \
+            -only-testing:NuvioTVTests/UsenetPipelineTests \
+            -only-testing:NuvioTVTests/UsenetPoolTests \
+            -only-testing:NuvioTVTests/UsenetPriorityTests \
+            -only-testing:NuvioTVTests/UsenetRarPasswordTests \
+            -only-testing:NuvioTVTests/UsenetReleaseOrderTests \
+            -only-testing:NuvioTVTests/UsenetServerTests \
+            -only-testing:NuvioTVTests/UsenetSettingsSyncTests \
+            -only-testing:NuvioTVTests/UsenetSevenZipTests \
+            -only-testing:NuvioTVTests/UsenetSourceTests \
+            -only-testing:NuvioTVTests/UsenetTuneTests \
+            -only-testing:NuvioTVTests/StreamPickerUsenetRowsTests \
+            -only-testing:NuvioTVTests/PlaybackBackendPolicyTests
