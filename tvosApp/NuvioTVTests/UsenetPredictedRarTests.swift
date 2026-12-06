@@ -4,10 +4,10 @@ import XCTest
 /// A big single-file RAR set read from three volumes: the middle ones worked out from the second,
 /// with RAR 5's volume number one byte wider from volume 129, and checked when they arrive.
 final class UsenetPredictedRarTests: XCTestCase {
-    private let name = "Movie.2024.2160p.mkv"
+    private let fileName = "Movie.2024.2160p.mkv"
 
     private func entry(packed: Int64, offset: Int64, unpacked: Int64 = -1, from: Bool, next: Bool) -> UsenetRarEntry {
-        UsenetRarEntry(name: name, packedSize: packed, unpackedSize: unpacked, dataOffset: offset,
+        UsenetRarEntry(name: fileName, packedSize: packed, unpackedSize: unpacked, dataOffset: offset,
                        isStored: true, isEncrypted: false, isDirectory: false,
                        continuesFromPrevious: from, continuesInNext: next)
     }
@@ -35,7 +35,7 @@ final class UsenetPredictedRarTests: XCTestCase {
 
     func testARar5SetIsWorkedOutWithTheWiderNumberFromVolume129() throws {
         let (first, second, last, _) = set(.rar5, count: 200)
-        let volumes = try XCTUnwrap(UsenetReleaseResolver.predictRarVolumes(first: first, second: second, last: last, count: 200, name: name))
+        let volumes = try XCTUnwrap(UsenetReleaseResolver.predictRarVolumes(first: first, second: second, last: last, count: 200, name: fileName))
         XCTAssertEqual(volumes.count, 200)
         XCTAssertEqual(volumes[127].entries[0].dataOffset, 100)
         XCTAssertEqual(volumes[127].entries[0].packedSize, 99_999_900)
@@ -47,32 +47,32 @@ final class UsenetPredictedRarTests: XCTestCase {
 
     func testARar4SetKeepsItsHeadersTheSameSize() throws {
         let (first, second, last, _) = set(.rar4, count: 10)
-        let volumes = try XCTUnwrap(UsenetReleaseResolver.predictRarVolumes(first: first, second: second, last: last, count: 10, name: name))
+        let volumes = try XCTUnwrap(UsenetReleaseResolver.predictRarVolumes(first: first, second: second, last: last, count: 10, name: fileName))
         XCTAssertEqual(Set(volumes[1..<9].map { $0.entries[0].dataOffset }), [100])
     }
 
     func testASetWhosePartsDontAddUpIsReadWhole() {
         let (first, second, last, _) = set(.rar5, count: 20)
-        XCTAssertNil(UsenetReleaseResolver.predictRarVolumes(first: first, second: second, last: last, count: 21, name: name))
+        XCTAssertNil(UsenetReleaseResolver.predictRarVolumes(first: first, second: second, last: last, count: 21, name: fileName))
         var shorter = last
         shorter.entries[0].packedSize -= 1
-        XCTAssertNil(UsenetReleaseResolver.predictRarVolumes(first: first, second: second, last: shorter, count: 20, name: name))
+        XCTAssertNil(UsenetReleaseResolver.predictRarVolumes(first: first, second: second, last: shorter, count: 20, name: fileName))
     }
 
     func testOnlyASingleFileSetInOrderIsWorkedOut() {
         let (first, second, last, _) = set(.rar5, count: 20)
         var twoFiles = second
         twoFiles.entries.append(entry(packed: 10, offset: 5, from: false, next: false))
-        XCTAssertNil(UsenetReleaseResolver.predictRarVolumes(first: first, second: twoFiles, last: last, count: 20, name: name))
+        XCTAssertNil(UsenetReleaseResolver.predictRarVolumes(first: first, second: twoFiles, last: last, count: 20, name: fileName))
         var outOfOrder = last
         outOfOrder.volumeNumber = 7
-        XCTAssertNil(UsenetReleaseResolver.predictRarVolumes(first: first, second: second, last: outOfOrder, count: 20, name: name))
+        XCTAssertNil(UsenetReleaseResolver.predictRarVolumes(first: first, second: second, last: outOfOrder, count: 20, name: fileName))
         XCTAssertNil(UsenetReleaseResolver.predictRarVolumes(first: first, second: second, last: last, count: 20, name: "Other.mkv"))
     }
 
     func testAnArrivingVolumeIsCheckedAgainstWhatWasWorkedOut() throws {
         let (first, second, last, _) = set(.rar5, count: 200)
-        let volumes = try XCTUnwrap(UsenetReleaseResolver.predictRarVolumes(first: first, second: second, last: last, count: 200, name: name))
+        let volumes = try XCTUnwrap(UsenetReleaseResolver.predictRarVolumes(first: first, second: second, last: last, count: 200, name: fileName))
         XCTAssertTrue(UsenetReleaseResolver.sameLayout(volumes[150], volumes[150]))
         var moved = volumes[150]
         moved.entries[0].dataOffset += 1
