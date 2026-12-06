@@ -1,0 +1,47 @@
+name: Usenet stacked PRs check (fork)
+
+# Fork only, never part of a PR: runs the Usenet engine's tests on each of the lower PR branches
+# of the stack (subtitles, RAR quick start, startup reads), each on its own. The top branch,
+# usenet-bdmv-folders, is the whole stack and was checked as usenet-ios-parity.
+on:
+  push:
+    branches: [usenet-stack-ci]
+  workflow_dispatch:
+
+jobs:
+  pr-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [usenet-nzb-subtitles, usenet-rar-quick-start, usenet-startup-reads]
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.branch }}
+          submodules: recursive
+      - name: Install Tuist
+        run: brew install tuist
+      - name: Generate Xcode project
+        run: tuist generate --path tvosApp --no-open
+      - name: The Usenet engine's tests on ${{ matrix.branch }}
+        env:
+          NUVIO_TEST_ARTIFACTS: ${{ runner.temp }}/nuvio-tests
+          NUVIO_DERIVED_DATA: ${{ runner.temp }}/NuvioTVDerivedData
+        run: |
+          set -o pipefail
+          report() {
+            grep -E "error: |failed \(" "$NUVIO_TEST_ARTIFACTS/xcodebuild.log" 2>/dev/null \
+              | grep -v "produced no further output" \
+              | sort -u | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+          }
+          trap 'report' ERR
+          only=()
+          for f in tvosApp/NuvioTVTests/Usenet*Tests.swift tvosApp/NuvioTVTests/StreamPickerUsenetRowsTests.swift; do
+            for c in $(grep -ho "^final class [A-Za-z]*Tests" "$f" | sed 's/final class //'); do
+              only+=("-only-testing:NuvioTVTests/$c")
+            done
+          done
+          echo "Running: ${only[*]}"
+          bash scripts/test-tvos.sh "${only[@]}"
