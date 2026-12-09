@@ -1,0 +1,43 @@
+name: Settings search PR check (fork)
+
+# Fork only, never part of the PR: the settings-search branch's tests (its own, and those
+# around Settings and the catalog); the test IPA is built from nuvio-test-main.
+on:
+  push:
+    branches: [settings-search-ci]
+  workflow_dispatch:
+
+jobs:
+  pr-tests:
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: The list is up to date
+        run: python3 scripts/generate_settings_search_index.py --check
+      - name: Install Tuist
+        run: brew install tuist
+      - name: Generate Xcode project
+        run: tuist generate --path tvosApp --no-open
+      - name: Settings tests
+        env:
+          NUVIO_TEST_ARTIFACTS: ${{ runner.temp }}/nuvio-tests
+          NUVIO_DERIVED_DATA: ${{ runner.temp }}/NuvioTVDerivedData
+        run: |
+          set -o pipefail
+          report() {
+            grep -E "error: |failed \(" "$NUVIO_TEST_ARTIFACTS/xcodebuild.log" 2>/dev/null \
+              | grep -v "produced no further output" \
+              | sort -u | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+          }
+          trap 'report' ERR
+          only=()
+          for f in tvosApp/NuvioTVTests/*Settings*Tests.swift tvosApp/NuvioTVTests/Catalog*Tests.swift; do
+            for c in $(grep -ho "^final class [A-Za-z]*Tests" "$f" | sed 's/final class //'); do
+              only+=("-only-testing:NuvioTVTests/$c")
+            done
+          done
+          echo "Running: ${only[*]}"
+          bash scripts/test-tvos.sh "${only[@]}"
