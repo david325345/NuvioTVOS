@@ -17,7 +17,8 @@
 //                     refreshes wait a minute (watchForWakeUps)
 //   NUVIO_FFPROBE_URL Nuvio's endpoint for probing files, once Nuvio has
 //                     one: AIOStreams' ffprobe then goes there
-//                     (ffprobe-bridge.mjs, FFPROBE.md)
+//                     (ffprobe-bridge.mjs, FFPROBE.md); any other program
+//                     AIOStreams starts isn't there (no-processes.mjs)
 //   NUVIO_PLUGINS_URL Nuvio's plugins as Stremio add-ons on this Apple TV
 //                     (`plugins.json`, `p/<key>/manifest.json` …): the
 //                     "Nuvio plugins" card on the configuration page adds them
@@ -46,6 +47,7 @@ import v8 from 'node:v8';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { installFfprobeBridge } from './ffprobe-bridge.mjs';
+import { installNoProcesses } from './no-processes.mjs';
 import { createAIOConfigurationProxy, validKeptToken } from './aio-setup-gate.mjs';
 
 const aioRoot = process.env.AIO_ROOT;
@@ -927,6 +929,14 @@ log(`starting AIOStreams from ${aioRoot} (node ${process.version}, ${process.arc
 // iterators: without them segment() crashes the app. Node.js for tvOS keeps them since
 // node-tvos-v24.20.0-0-r2; asking which locales it supports doesn't make one.
 log(`Intl.Segmenter: ${Intl.Segmenter.supportedLocalesOf(['en']).length > 0 ? 'ICU break iterators present' : 'no ICU break iterators: segment() would crash Nuvio'}`);
+// Apple TV runs no other programs: AIOStreams' starts of one (its engine
+// program, ffprobe …) fail as for a program that isn't installed, not inside
+// libuv, which would close Nuvio (no-processes.mjs). The ffprobe bridge goes on top.
+try {
+  installNoProcesses(log);
+} catch (error) {
+  log(`programs are not kept from starting: ${error && error.message ? error.message : error}`);
+}
 try {
   installFfprobeBridge(process.env.NUVIO_FFPROBE_URL, log);
 } catch (error) {
