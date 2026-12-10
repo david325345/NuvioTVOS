@@ -1976,8 +1976,8 @@ struct SettingsView: View {
     @FocusState private var focusedSearchResult: String?
     /// The search field and its clear button in the categories column.
     @FocusState private var searchFieldFocus: SettingsSearchFieldFocus?
-    /// The keyboard in the detail pane.
-    @FocusState private var searchKeyboardFocused: Bool
+    /// The focus is on its way to the keyboard in the detail pane.
+    @State private var searchKeyboardFocusPending = false
     @ObservedObject private var searchNavigator = SettingsSearchNavigator.shared
 
     /// Settings is grouped as on desktop while the Nuvio sidebar is in use.
@@ -2046,7 +2046,7 @@ struct SettingsView: View {
                             query: $searchQuery,
                             accentColor: accentColor,
                             focusedResult: $focusedSearchResult,
-                            keyboardFocused: $searchKeyboardFocused,
+                            keyboardFocusPending: $searchKeyboardFocusPending,
                             onOpen: openSearchResult
                         )
                     } else if usesGroups && !groupPageOpen {
@@ -2348,9 +2348,7 @@ struct SettingsView: View {
     private func openSearch() {
         searchNavigator.cancel()
         searchOpen = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            searchKeyboardFocused = true
-        }
+        searchKeyboardFocusPending = true
     }
 
     private func closeSearch() {
@@ -2660,7 +2658,7 @@ private struct SettingsSearchPane: View {
     @Binding var query: String
     let accentColor: Color
     let focusedResult: FocusState<String?>.Binding
-    let keyboardFocused: FocusState<Bool>.Binding
+    @Binding var keyboardFocusPending: Bool
     let onOpen: (SettingsSearchEntry) -> Void
 
     @AppStorage("nuvio.keyboard.detectedLayout") private var keyboardMode: TVOSKeyboardLayoutMode = .linear
@@ -2688,7 +2686,6 @@ private struct SettingsSearchPane: View {
                 NavigationStack {
                     results(topPadding: 24)
                         .searchable(text: $query, prompt: prompt)
-                        .searchFocused(keyboardFocused)
                         .autocorrectionDisabled()
                         #if os(tvOS)
                         .toolbar(.hidden, for: .navigationBar)
@@ -2704,13 +2701,18 @@ private struct SettingsSearchPane: View {
                         isPresented: $keyboardShown,
                         isDisabled: false,
                         topPadding: 56,
-                        expandedHeight: linearKeyboardHeight,
-                        searchFocus: keyboardFocused
+                        expandedHeight: linearKeyboardHeight
                     )
                     results(topPadding: 16)
                 }
             }
         }
+        .background(
+            SearchKeyboardFocusRequest(isRequested: keyboardFocusPending) {
+                keyboardFocusPending = false
+            }
+        )
+        .onDisappear { keyboardFocusPending = false }
         .onChange(of: focusedResult.wrappedValue) { _, id in
             unfoldGeneration &+= 1
             guard keyboardMode == .linear else { return }
@@ -2734,6 +2736,89 @@ private struct SettingsSearchPane: View {
             topPadding: topPadding,
             onOpen: onOpen
         )
+    }
+}
+
+/// Sends the focus to the keyboard of the search laid out over the view it
+/// backs. `searchFocused` isn't available on tvOS, so it asks UIKit's focus
+/// system for that search's controller, which hands it to its keyboard.
+private struct SearchKeyboardFocusRequest: UIViewRepresentable {
+    let isRequested: Bool
+    let onDone: () -> Void
+
+    func makeUIView(context: Context) -> SearchKeyboardFocusRequestView {
+        let view = SearchKeyboardFocusRequestView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: SearchKeyboardFocusRequestView, context: Context) {
+        view.onDone = onDone
+        if isRequested { view.start() }
+    }
+}
+
+private final class SearchKeyboardFocusRequestView: UIView {
+    var onDone: (() -> Void)?
+    private var isAttempting = false
+
+    /// The search's controller comes a moment after the pane: a few tries.
+    private static let delays: [TimeInterval] = [0.05, 0.1, 0.15, 0.25, 0.4]
+
+    func start() {
+        guard !isAttempting else { return }
+        isAttempting = true
+        attempt(0)
+    }
+
+    private func attempt(_ index: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.delays[index]) { [weak self] in
+            guard let self else { return }
+            if self.focusKeyboard() || index + 1 >= Self.delays.count {
+                self.isAttempting = false
+                self.onDone?()
+            } else {
+                self.attempt(index + 1)
+            }
+        }
+    }
+
+    /// Whether the focus moved.
+    private func focusKeyboard() -> Bool {
+        guard let window, let focusSystem = UIFocusSystem.focusSystem(for: window) else { return false }
+        let area = convert(bounds, to: window)
+        guard let target = Self.searchEnvironment(in: window, within: area) else { return false }
+        let before = focusSystem.focusedItem
+        focusSystem.requestFocusUpdate(to: target)
+        focusSystem.updateFocusIfNeeded()
+        guard let after = focusSystem.focusedItem else { return false }
+        return after !== before
+    }
+
+    /// The controller of the search bar laid out over `area`; the bar itself
+    /// when it has none.
+    private static func searchEnvironment(in window: UIWindow, within area: CGRect) -> UIFocusEnvironment? {
+        guard let bar = searchBar(in: window, window: window, within: area) else { return nil }
+        var responder: UIResponder? = bar
+        while let current = responder {
+            if current is UISearchController || current is UISearchContainerViewController,
+               let controller = current as? UIViewController {
+                return controller
+            }
+            responder = current.next
+        }
+        return bar
+    }
+
+    private static func searchBar(in view: UIView, window: UIWindow, within area: CGRect) -> UISearchBar? {
+        guard !view.isHidden, view.alpha > 0 else { return nil }
+        if let bar = view as? UISearchBar, bar.convert(bar.bounds, to: window).intersects(area) {
+            return bar
+        }
+        for subview in view.subviews {
+            if let bar = searchBar(in: subview, window: window, within: area) { return bar }
+        }
+        return nil
     }
 }
 

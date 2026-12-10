@@ -1254,15 +1254,12 @@ struct NativeSearchKeyboardHost: View {
     var expandedHeight: CGFloat = 220
     var collapsedHeight: CGFloat = 110
     var onSubmit: (() -> Void)? = nil
-    /// When given, the search field's focus (Settings sends the focus there).
-    var searchFocus: FocusState<Bool>.Binding? = nil
 
     var body: some View {
         NavigationStack {
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .searchable(text: $text, prompt: prompt)
-                .modifier(OptionalSearchFocus(binding: searchFocus))
                 .onSubmit(of: .search) {
                     onSubmit?()
                 }
@@ -1279,19 +1276,6 @@ struct NativeSearchKeyboardHost: View {
         .clipped()
         .disabled(isDisabled)
         .animation(.easeInOut(duration: 0.22), value: isPresented)
-    }
-}
-
-/// `searchFocused` when a binding is given.
-private struct OptionalSearchFocus: ViewModifier {
-    let binding: FocusState<Bool>.Binding?
-
-    func body(content: Content) -> some View {
-        if let binding {
-            content.searchFocused(binding)
-        } else {
-            content
-        }
     }
 }
 
