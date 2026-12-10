@@ -17867,15 +17867,7 @@
     "usenet_sync_title": "Save to Nuvio Account",
     "usenet_test_ok": "Login OK",
     "watched_accessibility": "Zhlédnuto",
-    "watched_repeat_count_accessibility": "Zhlédnuto %d krát",
-    "tvos_settings_search_placeholder": "Hledat v nastavení",
-    "tvos_settings_search_results": "Výsledky hledání",
-    "tvos_settings_search_count": "Nalezeno %@ pro „%@“",
-    "tvos_settings_search_nothing": "Žádné nastavení neodpovídá. Zkuste jiné slovo nebo anglický název.",
-    "tvos_settings_search_group": "%@ (skupina)",
-    "tvos_settings_search_hidden": "Tato volba se ukáže po zapnutí volby, na které závisí",
-    "tvos_settings_search_not_shown": "Tato volba se teď nezobrazuje",
-    "tvos_settings_search_page_unavailable": "Nejdřív připojte %@, pak se tato volba ukáže"
+    "watched_repeat_count_accessibility": "Zhlédnuto %d krát"
   },
   "da": {
     "about_check_updates": "Søg efter opdateringer",
@@ -32190,7 +32182,9 @@
     "tvos_settings_search_group": "%@ (group)",
     "tvos_settings_search_hidden": "This setting appears once the setting it depends on is on",
     "tvos_settings_search_not_shown": "This setting isn't shown right now",
-    "tvos_settings_search_page_unavailable": "Connect %@ first to see this setting"
+    "tvos_settings_search_page_unavailable": "Connect %@ first to see this setting",
+    "tvos_settings_search_hint": "Type or dictate what you're looking for",
+    "tvos_settings_search_clear": "Clear search"
   },
   "es": {
     "about_check_updates": "Buscar actualizaciones",
