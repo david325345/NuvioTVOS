@@ -1,5 +1,5 @@
 // Apple TV runs no other programs: tvOS forbids fork and exec. AIOStreams
-// starts some anyway (its engine program since 2.39.0, ffprobe, git …). This
+// starts some anyway (since 2.39.0 its engine program and impersonate, ffprobe …). This
 // answers every such start the way Node.js answers a program that isn't
 // installed (ENOENT), without asking libuv, so AIOStreams goes on without the
 // program, as it does on a server that lacks it.
