@@ -40,7 +40,6 @@ This document explains how the original AIOStreams runs inside Nuvio on Apple TV
 | ├ `image-install.mjs` | Installs AIOStreams from the official image (or from a package) |
 | ├ `nuvio-main.mjs` | Starts AIOStreams. Also runs the configuration-page proxy, Nuvio's control port, the start-up speed-ups, the wake-up handling and the plugins card |
 | ├ `ffprobe-bridge.mjs` | ffprobe through Nuvio: prepared on the Node side only (section 11; `aio-node/FFPROBE.md`) |
-| ├ `no-processes.mjs` | Every program AIOStreams starts fails as "not installed" (`ENOENT`) instead of closing the app (section 4) |
 | └ `shims/` | Stand-ins for native addons that can't load on tvOS (section 5) |
 | `tvosApp/NuvioTV/Sources/Core/AIO/AIOStreamsHost.swift` | Everything on Nuvio's side: start, state, addon, backup/restore, warm-up, wake-up, log |
 | `Settings → Integrations → AIOStreams` | The card under *Plugins*. It opens the AIOStreams sheet (section 14) |
@@ -99,16 +98,15 @@ Environment Nuvio passes to Node: `PORT`, `NUVIO_LAN_PORT`, `BASE_URL` (the TV's
 - **nodejs-mobile `v24.20.0-0`**, patched by `tvos_patch.py`. tvOS belongs to the iOS family, so most of nodejs-mobile's iOS patches apply as they are. The patch changes:
   - the SDKs (`appletvos` / `appletvsimulator`) and the minimum-version flags (tvOS 18.0);
   - Node's `process.execve()`, which gets a guard: tvOS forbids `fork`/`exec*` outright, and libuv already returns `ENOSYS` from `uv_spawn`;
-  - libuv's `uv_spawn`: on tvOS it returned `ENOSYS` before setting up the process handle. Node's `child_process.spawn()` then closes that handle (`ENOSYS` isn't one of its run-time errors), and `uv_close` aborts on a handle of no type (`Assertion failed: (0)`, `core.c` line 234), which closed the whole app. AIOStreams 2.39.0 starts its engine program (`aiostreams-engine serve`) on the first search, so it closed Nuvio. The patch sets the handle up first, as on other systems, so `spawn()` throws `ENOSYS`, which JavaScript can catch;
   - the framework project (device family 3, tvOS deployment target);
   - ICU: Node.js is built with small-icu (English), whose filter drops every break-iterator file. `Intl.Segmenter` then can't make its ICU break iterator, and V8 doesn't check that in a release build: `segment()` dereferences null and the whole app crashes (`SIGSEGV` in `JSSegments::Create`). AIOStreams' formatter cuts text with it (`{stream.title::truncate(25)}`), so a formatter using `truncate` closed Nuvio at the first search. The patch keeps the break iterators: the rules for root and English, every rule file and the dictionaries, a few MB.   - V8's snapshot: its builtins (all the machine code a jitless V8 runs) are generated on the build machine, and V8 added the CPU features of that machine's compiler (an Apple M chip: LSE atomics, DOTPROD, PMULL). Apple TV HD (A8) and Apple TV 4K 1st generation (A10X) are ARMv8.0 and have none of them: the 4K 1st generation crashed with `SIGILL` at the first JavaScript, right after `node_start`. The patch gives the snapshot the ARMv8.0 baseline; at run time V8 still probes the chip for code it makes then.
-- Release `node-tvos-v24.20.0-0-r3` (all of the above; `-r2` had all but the `uv_spawn` fix). Each build that changes what is in it gets a new release name, so the release `Package.swift` points at keeps its zip and checksum.
+- Release `node-tvos-v24.20.0-0-r2` (both of the above). Each build that changes what is in it gets a new release name, so the release `Package.swift` points at keeps its zip and checksum.
 - The CI workflow `build-node-tvos.yml` builds both slices with ccache, which takes hours. The IPA workflow takes `NodeMobile.xcframework` from the latest successful run of that workflow.
 - Nuvio starts Node with `node_start(argc, argv)` on its own thread with a 16 MB stack. **Node can be started once per app process.** There is no "restart AIOStreams"; restarting Nuvio does it.
 - **What Apple TV does not allow, and how it is handled:**
   - **No JIT.** V8 runs jitless, so JavaScript is slower, the first search after a start especially.
   - **WebAssembly is emulated in JavaScript**, which matters because undici's HTTP parser (`fetch`) is WebAssembly. It works; it is slower.
-  - **No child processes**, so there is no ffprobe (section 11). `no-processes.mjs` answers every start of a program (`spawn`, `execFile`, `exec`, `fork` and the `*Sync` ones) the way Node.js answers a program that isn't installed (`ENOENT`), without asking libuv. AIOStreams then goes on without the program, as on a server that lacks it: without its engine program (2.39.0 and later) it logs "engine unavailable", leaves out what only the engine streams, and its Usenet results (Stremio NNTP) still play through Nuvio Usenet. `bootstrap.mjs` installs it first, `nuvio-main.mjs` again before AIOStreams is imported, and the ffprobe bridge goes on top.
+  - **No child processes**, so there is no ffprobe (section 11).
   - **No native addons**, so the shims stand in (section 5).
   - **No symlinks** in the app container. The installer lays `node_modules` out without them.
   - **`process.exit()`** would close Nuvio. With `NUVIO_EMBEDDED=1`, `nuvio-main.mjs` turns it into a "stopped" state instead.

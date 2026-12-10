@@ -55,15 +55,6 @@ function reportFailure(error) {
 
 const mb = (bytes) => `${(bytes / 1048576).toFixed(1)}`;
 
-// No other programs start from here on (no-processes.mjs): a start of one
-// would otherwise close the app on Apple TV.
-try {
-  const { installNoProcesses } = await import(pathToFileURL(path.join(here, 'no-processes.mjs')).href);
-  installNoProcesses(log);
-} catch (error) {
-  log(`programs are not kept from starting: ${error && error.message ? error.message : error}`);
-}
-
 try {
   if (!home) throw new Error('NUVIO_AIO_HOME is not set');
   const installer = await import(pathToFileURL(path.join(here, 'image-install.mjs')).href);
