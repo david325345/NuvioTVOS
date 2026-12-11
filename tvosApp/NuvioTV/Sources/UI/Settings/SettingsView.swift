@@ -2016,29 +2016,33 @@ struct SettingsView: View {
     var body: some View {
         ZStack {
             HStack(spacing: 0) {
-                categoryGrid
-                    .focusSection()
-                    .defaultFocusIfAvailable($focusedCategory, selectedCategory)
-                    .onChange(of: focusedCategory) { _, newValue in
-                        // focusedCategory goes nil exactly when focus leaves the
-                        // sidebar for the detail pane — record that so re-entry is
-                        // no longer locked to the first row.
-                        if newValue == nil { detailVisited = true }
-                    }
-                    // The open Nuvio sidebar covers the category list, so tvOS
-                    // sends Right from it straight into the detail pane. Focus
-                    // goes to the selected category instead.
-                    .onChange(of: nuvioRailExitCount) { _, _ in
-                        // Not while a page is opening: that focus is on its
-                        // way to the page.
-                        guard !pageOpening else { return }
-                        DispatchQueue.main.async { focusedCategory = selectedCategory }
-                    }
-                    .onChange(of: selectedCategory) { oldCat, newCat in
-                        TVHomeDebugTrace.log("settings.selectedCategory changed from \(oldCat.rawValue) to \(newCat.rawValue)")
-                        // A newly opened category should lock to its first row again.
-                        detailVisited = false
-                    }
+                // The search takes the whole screen while it is open: tvOS lays
+                // its linear keyboard across the screen's width, as in Search.
+                if !searchOpen {
+                    categoryGrid
+                        .focusSection()
+                        .defaultFocusIfAvailable($focusedCategory, selectedCategory)
+                        .onChange(of: focusedCategory) { _, newValue in
+                            // focusedCategory goes nil exactly when focus leaves the
+                            // sidebar for the detail pane — record that so re-entry is
+                            // no longer locked to the first row.
+                            if newValue == nil { detailVisited = true }
+                        }
+                        // The open Nuvio sidebar covers the category list, so tvOS
+                        // sends Right from it straight into the detail pane. Focus
+                        // goes to the selected category instead.
+                        .onChange(of: nuvioRailExitCount) { _, _ in
+                            // Not while a page is opening: that focus is on its
+                            // way to the page.
+                            guard !pageOpening else { return }
+                            DispatchQueue.main.async { focusedCategory = selectedCategory }
+                        }
+                        .onChange(of: selectedCategory) { oldCat, newCat in
+                            TVHomeDebugTrace.log("settings.selectedCategory changed from \(oldCat.rawValue) to \(newCat.rawValue)")
+                            // A newly opened category should lock to its first row again.
+                            detailVisited = false
+                        }
+                }
 
                 Group {
                     if searchOpen {
@@ -2343,8 +2347,8 @@ struct SettingsView: View {
         }
     }
 
-    /// The search field selected: the search fills the detail pane and the focus
-    /// goes to its keyboard, so typing and dictating happen there.
+    /// The search field selected: the search fills the screen and the focus goes
+    /// to its keyboard, so typing and dictating happen there.
     private func openSearch() {
         searchNavigator.cancel()
         searchOpen = true
@@ -2354,7 +2358,8 @@ struct SettingsView: View {
     private func closeSearch() {
         searchOpen = false
         searchNavigator.cancel()
-        DispatchQueue.main.async { searchFieldFocus = .field }
+        // Once the categories column, which holds the field, is back.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { searchFieldFocus = .field }
     }
 
     /// The clear button: the query goes, the focus to the field.
@@ -2601,8 +2606,8 @@ private enum SettingsSearchFieldFocus: Hashable {
     case clear
 }
 
-/// The search field in the categories column. Selecting it opens the search in
-/// the detail pane, where the keyboard is; it shows what was typed there.
+/// The search field in the categories column. Selecting it opens the search,
+/// where the keyboard is; it shows what was typed there.
 private struct SettingsSearchFieldButton: View {
     let query: String
     let isFocused: Bool
@@ -2650,10 +2655,11 @@ private struct SettingsSearchClearButton: View {
     }
 }
 
-/// The search in the detail pane: the tvOS keyboard there, as in Search's
-/// Native and Netflix styles, instead of the full-screen one. The results are
-/// below it, and the keyboard folds to its field while a result has the focus;
-/// with the grid keyboard (a tvOS choice) they are beside it.
+/// The search, over the whole Settings screen while it is open: the tvOS
+/// keyboard laid out as in Search's Native and Netflix styles, which needs the
+/// screen's width. The results are below it, and the keyboard folds to its
+/// field while a result has the focus; with the grid keyboard (a tvOS choice)
+/// they are beside it.
 private struct SettingsSearchPane: View {
     @Binding var query: String
     let accentColor: Color
@@ -2740,8 +2746,10 @@ private struct SettingsSearchPane: View {
 }
 
 /// Sends the focus to the keyboard of the search laid out over the view it
-/// backs. `searchFocused` isn't available on tvOS, so it asks UIKit's focus
-/// system for that search's controller, which hands it to its keyboard.
+/// backs. With the categories column gone tvOS may move it there itself, so it
+/// looks first; otherwise, as `searchFocused` isn't available on tvOS, it asks
+/// UIKit's focus system for that search's controller, which hands it to its
+/// keyboard.
 private struct SearchKeyboardFocusRequest: UIViewRepresentable {
     let isRequested: Bool
     let onDone: () -> Void
@@ -2762,8 +2770,9 @@ private final class SearchKeyboardFocusRequestView: UIView {
     var onDone: (() -> Void)?
     private var isAttempting = false
 
-    /// The search's controller comes a moment after the pane: a few tries.
-    private static let delays: [TimeInterval] = [0.05, 0.1, 0.15, 0.25, 0.4]
+    /// The search's controller comes a moment after the pane: a few tries. The
+    /// first only looks where the focus went.
+    private static let delays: [TimeInterval] = [0.1, 0.1, 0.15, 0.25, 0.4]
 
     func start() {
         guard !isAttempting else { return }
@@ -2774,13 +2783,27 @@ private final class SearchKeyboardFocusRequestView: UIView {
     private func attempt(_ index: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.delays[index]) { [weak self] in
             guard let self else { return }
-            if self.focusKeyboard() || index + 1 >= Self.delays.count {
+            let done = self.focusIsOnSearch() || (index > 0 && self.focusKeyboard())
+            if done || index + 1 >= Self.delays.count {
                 self.isAttempting = false
                 self.onDone?()
             } else {
                 self.attempt(index + 1)
             }
         }
+    }
+
+    /// Whether the focus is already in the search: on its keyboard.
+    private func focusIsOnSearch() -> Bool {
+        guard let window,
+              let item = UIFocusSystem.focusSystem(for: window)?.focusedItem,
+              let search = Self.searchEnvironment(in: window, within: convert(bounds, to: window)) else { return false }
+        var environment: UIFocusEnvironment? = item
+        while let current = environment {
+            if current === search { return true }
+            environment = current.parentFocusEnvironment
+        }
+        return false
     }
 
     /// Whether the focus moved.
