@@ -2147,6 +2147,11 @@ struct SettingsView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.2), value: searchNavigator.notice)
+                // Back closed the pages a search result opened: on to the results.
+                .onChange(of: searchNavigator.resultsRequest) { _, _ in
+                    guard searchNavigator.returnsToResults, !searchQuery.isEmpty else { return }
+                    returnToSearchResults()
+                }
                 .onChange(of: usesGroups) { _, isGrouped in
                     if !isGrouped {
                         groupPageOpen = false
