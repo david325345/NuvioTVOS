@@ -2657,9 +2657,9 @@ private struct SettingsSearchClearButton: View {
 
 /// The search, over the whole Settings screen while it is open: the tvOS
 /// keyboard laid out as in Search's Native and Netflix styles, which needs the
-/// screen's width. The results are below it, and the keyboard folds to its
-/// field while a result has the focus; with the grid keyboard (a tvOS choice)
-/// they are beside it.
+/// screen's width. The results are below it, with the keyboard staying open
+/// so Up from the first result goes back to it; with the grid keyboard (a tvOS
+/// choice) they are beside it.
 private struct SettingsSearchPane: View {
     @Binding var query: String
     let accentColor: Color
@@ -2669,11 +2669,7 @@ private struct SettingsSearchPane: View {
 
     @AppStorage("nuvio.keyboard.detectedLayout") private var keyboardMode: TVOSKeyboardLayoutMode = .linear
     @AppStorage(SettingsKey.useTopNavigation) private var useTopNavigation = false
-    @State private var keyboardShown = true
     @State private var linearKeyboardHeight: CGFloat = 220
-    /// Moving between results can report no focus for a moment: the keyboard
-    /// unfolds only when the focus has really left them.
-    @State private var unfoldGeneration = 0
 
     private var prompt: String {
         L10n.string("tvos_settings_search_placeholder", fallback: "Search settings")
@@ -2704,7 +2700,7 @@ private struct SettingsSearchPane: View {
                     NativeSearchKeyboardHost(
                         text: $query,
                         prompt: prompt,
-                        isPresented: $keyboardShown,
+                        isPresented: .constant(true),
                         isDisabled: false,
                         topPadding: 56,
                         expandedHeight: linearKeyboardHeight
@@ -2719,19 +2715,6 @@ private struct SettingsSearchPane: View {
             }
         )
         .onDisappear { keyboardFocusPending = false }
-        .onChange(of: focusedResult.wrappedValue) { _, id in
-            unfoldGeneration &+= 1
-            guard keyboardMode == .linear else { return }
-            if id != nil {
-                withAnimation(.easeInOut(duration: 0.22)) { keyboardShown = false }
-                return
-            }
-            let generation = unfoldGeneration
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                guard generation == unfoldGeneration, focusedResult.wrappedValue == nil else { return }
-                withAnimation(.easeInOut(duration: 0.22)) { keyboardShown = true }
-            }
-        }
     }
 
     private func results(topPadding: CGFloat) -> some View {
@@ -2932,8 +2915,7 @@ private struct SettingsSearchResultRow: View {
 
     private var entry: SettingsSearchEntry { result.entry }
     private var isFocused: Bool { focusedResult.wrappedValue == result.id }
-    /// The switch shares the results' focus binding, so the keyboard above
-    /// stays folded while it is focused too.
+    /// The switch's focus, in the results' focus binding.
     private var toggleID: String { "\(result.id)#switch" }
     private var toggleFocused: Bool { focusedResult.wrappedValue == toggleID }
 
