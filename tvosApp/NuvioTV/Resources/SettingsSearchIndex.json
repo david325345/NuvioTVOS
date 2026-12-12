@@ -6048,7 +6048,7 @@
     "settingsAssistant"
    ],
    "subtitle": "settings_assistant_group_guides_subtitle",
-   "subtitleText": "Short how-tos for what the settings can't tell, such as the steps on an add-on's website. Downloaded from Nuvio's guides on GitHub and kept for a day.",
+   "subtitleText": "Short how-tos for what the settings can't tell, such as the steps on an add-on's website. Downloaded by themselves from Nuvio's guides on GitHub, and checked for changes before each question.",
    "title": "settings_assistant_group_guides",
    "titleText": "Guides"
   },

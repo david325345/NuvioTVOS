@@ -2949,6 +2949,7 @@ private struct SettingsSearchResultsView: View {
             }
             .onAppear {
                 assistantAvailable = assistant.isAvailable
+                if assistantAvailable { assistant.prepareGuides() }
                 assistant.queryChanged(query)
                 search()
                 refocus(proxy)
@@ -12248,7 +12249,7 @@ private struct SettingsAssistantSheet: View {
                         title: L10n.string("settings_assistant_group_guides", fallback: "Guides"),
                         subtitle: L10n.string(
                             "settings_assistant_group_guides_subtitle",
-                            fallback: "Short how-tos for what the settings can't tell, such as the steps on an add-on's website. Downloaded from Nuvio's guides on GitHub and kept for a day."
+                            fallback: "Short how-tos for what the settings can't tell, such as the steps on an add-on's website. Downloaded by themselves from Nuvio's guides on GitHub, and checked for changes before each question."
                         )
                     ) {
                         SettingsActionRow(
@@ -12317,7 +12318,7 @@ private struct SettingsAssistantSheet: View {
 
     private static func status(of cache: SettingsAssistantGuideStore.Cache?) -> String {
         guard let cache else {
-            return L10n.string("settings_assistant_guides_none", fallback: "Not downloaded yet: they download with the first question")
+            return L10n.string("settings_assistant_guides_none", fallback: "Not downloaded yet: they download when the Settings search opens")
         }
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = AppLocaleManager.shared.locale

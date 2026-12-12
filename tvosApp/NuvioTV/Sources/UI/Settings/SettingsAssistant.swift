@@ -47,28 +47,42 @@ struct SettingsAssistantGuideIndex: Decodable, Sendable {
     let guides: [Entry]
 }
 
-/// The guides, downloaded once a day and kept in Caches. Without a connection the
-/// last ones downloaded are used; without any, the assistant answers from the settings.
+/// The guides, kept in Caches. Before a question the index is asked again with its ETag,
+/// so a guide changed in the repository is used at the next question (GitHub's raw
+/// files can take a few minutes to show a change); unchanged, GitHub answers 304 and
+/// nothing else is downloaded. Without a connection the guides kept are used; without
+/// any, the assistant answers from the settings.
 actor SettingsAssistantGuideStore {
     static let shared = SettingsAssistantGuideStore()
 
     /// The guides' branch in the repository, as raw files.
     static let baseURL = URL(string: "https://raw.githubusercontent.com/david325345/NuvioTVOS/assistant-guides/guides/")!
-    static let maxAge: TimeInterval = 24 * 60 * 60
 
     struct Cache: Codable, Sendable {
+        /// When the guides were last found current (downloaded, or unchanged).
         let fetchedAt: Date
         let guides: [SettingsAssistantGuide]
+        /// The index's ETag, to ask whether it changed.
+        var etag: String?
     }
 
     private let session: URLSession
     private let cacheURL: URL?
+    /// The index isn't asked again sooner than this.
+    private let checkInterval: TimeInterval
     private var cache: Cache?
     private var loaded = false
+    private var lastCheck: Date?
+    private var running: Task<[SettingsAssistantGuide], Error>?
 
-    init(session: URLSession = .shared, cacheURL: URL? = SettingsAssistantGuideStore.defaultCacheURL) {
+    init(
+        session: URLSession = .shared,
+        cacheURL: URL? = SettingsAssistantGuideStore.defaultCacheURL,
+        checkInterval: TimeInterval = 60
+    ) {
         self.session = session
         self.cacheURL = cacheURL
+        self.checkInterval = checkInterval
     }
 
     static var defaultCacheURL: URL? {
@@ -82,17 +96,38 @@ actor SettingsAssistantGuideStore {
         return cache
     }
 
-    /// The guides: downloaded again when older than a day, or when `force`.
+    /// The guides, current: the index is asked whether it changed (at most once a minute,
+    /// unless `force`), and the guides are downloaded again only when it did.
     func guides(force: Bool = false) async throws -> [SettingsAssistantGuide] {
         loadIfNeeded()
-        if !force, let cache, Date().timeIntervalSince(cache.fetchedAt) < Self.maxAge {
+        if !force, let cache, let lastCheck, Date().timeIntervalSince(lastCheck) < checkInterval {
             return cache.guides
         }
+        // One check at a time: a question asked while the search's own check runs waits for it.
+        if let running { return try await running.value }
+        let task = Task { try await self.refresh(force: force) }
+        running = task
+        defer { running = nil }
+        return try await task.value
+    }
+
+    private func refresh(force: Bool) async throws -> [SettingsAssistantGuide] {
         do {
-            let guides = try await download()
-            let fresh = Cache(fetchedAt: Date(), guides: guides)
+            let etag = force ? nil : cache?.etag
+            guard let changed = try await fetchIndex(ifNoneMatch: etag) else {
+                // Unchanged since the guides kept were downloaded.
+                lastCheck = Date()
+                guard let kept = cache else { return [] }
+                let current = Cache(fetchedAt: Date(), guides: kept.guides, etag: kept.etag)
+                cache = current
+                save(current)
+                return current.guides
+            }
+            let guides = await download(changed.index)
+            let fresh = Cache(fetchedAt: Date(), guides: guides, etag: changed.etag)
             cache = fresh
             save(fresh)
+            lastCheck = Date()
             return guides
         } catch {
             if let cache { return cache.guides }
@@ -100,9 +135,19 @@ actor SettingsAssistantGuideStore {
         }
     }
 
-    private func download() async throws -> [SettingsAssistantGuide] {
-        let indexData = try await fetch(Self.baseURL.appendingPathComponent("index.json"))
-        let index = try JSONDecoder().decode(SettingsAssistantGuideIndex.self, from: indexData)
+    /// The index, or nil when it hasn't changed since `ifNoneMatch` (HTTP 304).
+    private func fetchIndex(ifNoneMatch etag: String?) async throws -> (index: SettingsAssistantGuideIndex, etag: String?)? {
+        var request = request(Self.baseURL.appendingPathComponent("index.json"))
+        if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if http.statusCode == 304, etag != nil { return nil }
+        guard (200...299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+        let index = try JSONDecoder().decode(SettingsAssistantGuideIndex.self, from: data)
+        return (index: index, etag: http.value(forHTTPHeaderField: "ETag"))
+    }
+
+    private func download(_ index: SettingsAssistantGuideIndex) async -> [SettingsAssistantGuide] {
         var guides: [SettingsAssistantGuide] = []
         for entry in index.guides {
             // A file name only: the guides stay in their folder.
@@ -114,11 +159,15 @@ actor SettingsAssistantGuideStore {
         return guides
     }
 
-    private func fetch(_ url: URL) async throws -> Data {
+    private func request(_ url: URL) -> URLRequest {
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (data, response) = try await session.data(for: request)
+        return request
+    }
+
+    private func fetch(_ url: URL) async throws -> Data {
+        let (data, response) = try await session.data(for: request(url))
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }
@@ -345,6 +394,13 @@ final class SettingsAssistant: ObservableObject {
     }
 
     var isAvailable: Bool { SettingsAssistantSettings.configuration().isUsable }
+
+    /// The search opened with the assistant on: the guides are made current in the
+    /// background, so the first answer doesn't wait for them.
+    func prepareGuides() {
+        let guideStore = guideStore
+        Task.detached(priority: .utility) { _ = try? await guideStore.guides() }
+    }
 
     /// The search's text changed: an answer to another question goes away.
     func queryChanged(_ query: String) {
