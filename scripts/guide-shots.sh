@@ -1,15 +1,16 @@
 #!/bin/bash
 # Pictures for the guides (fork only): opens Nuvio in a tvOS simulator at each setting of a
 # list (`-NuvioGuideShot`, see GuideShot.swift) and saves a picture of it (JPEG, 1600 wide).
-#   scripts/guide-shots.sh <NuvioTV.app> <list.tsv> <output folder> <simulator udid>
+#   scripts/guide-shots.sh <NuvioTV.app> <list.tsv> <output folder> <simulator udid> [originals folder]
 # The list: one shot per line, "name<TAB>setting link or category<TAB>seconds to wait"
 # (scripts/guide-shots-list.py makes it). With GUIDE_SHOTS_PUSH (a git URL), the folder goes to
 # its guide-shots-out branch every 40 pictures, so they can be looked at while the rest are taken.
+# The screenshots themselves (PNG, as the simulator takes them) go to the originals folder.
 set -euo pipefail
-app="$1"; list="$2"; out="$3"; udid="$4"
+app="$1"; list="$2"; out="$3"; udid="$4"; originals="${5:-$(mktemp -d)}"
 bundle=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Info.plist")
-mkdir -p "$out"
-raw=$(mktemp -d)
+mkdir -p "$out" "$originals"
+raw="$originals"
 
 publish() {
   [ -n "${GUIDE_SHOTS_PUSH:-}" ] || return 0
@@ -42,7 +43,6 @@ while IFS=$'\t' read -r name target wait || [ -n "${name:-}" ]; do
   if xcrun simctl io "$udid" screenshot --type=png "$raw/$name.png" >/dev/null; then
     sips -s format jpeg -s formatOptions 82 --resampleWidth 1600 "$raw/$name.png" --out "$out/$name.jpg" >/dev/null \
       || echo "::warning::$name: the picture couldn't be converted."
-    rm -f "$raw/$name.png"
   else
     echo "::warning::$name: no picture."
   fi
