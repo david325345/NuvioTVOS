@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "guides": [
+    {
+      "id": "aiostreams",
+      "title": "AIOStreams in Nuvio",
+      "file": "aiostreams.md",
+      "keywords": ["aio", "aiostreams", "debrid", "torbox", "real-debrid", "realdebrid", "alldebrid", "premiumize", "torrentio", "comet", "mediafusion", "tamtaro", "template", "configuration page", "marketplace", "node.js"]
+    },
+    {
+      "id": "usenet",
+      "title": "Usenet in Nuvio",
+      "file": "usenet.md",
+      "keywords": ["usenet", "nzb", "nntp", "newsgroup", "eweka", "newshosting", "frugal", "nzbgeek", "indexer", "connections", "server"]
+    },
+    {
+      "id": "addons",
+      "title": "Add-ons and plugins",
+      "file": "addons.md",
+      "keywords": ["addon", "add-on", "addons", "add-ons", "doplněk", "doplňky", "plugin", "plugins", "pluginy", "manifest", "stremio", "cinemeta", "repository", "catalog", "katalog", "stream", "streams"]
+    },
+    {
+      "id": "ai-keys",
+      "title": "AI features and API keys",
+      "file": "ai-keys.md",
+      "keywords": ["ai", "gemini", "deepseek", "openrouter", "api key", "klíč", "assistant", "asistent", "surprise me", "for you", "ai subtitles", "translation", "překlad"]
+    }
+  ]
+}
