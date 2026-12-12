@@ -38,14 +38,14 @@ def main():
         rows.append(f"{name}\t{link}\t{wait}")
 
     for category in CATEGORIES:
-        add(slug("category", category), category, 12)
+        add(slug("category", category), category, 14)
     shots = []
     for entry in entries:
         link = target(entry, entries)
         page_names = [pages.get(p, p) for p in entry.get("pages", [])]
         editor = (entry.get("editor") or {}).get("titleText", "")
         name = slug(entry["category"], *page_names, editor, entry.get("groupText") or "", entry["titleText"])
-        wait = 11 + len(page_names) + (2 if editor else 0)
+        wait = 14 + len(page_names) + (2 if editor else 0)
         order = FIRST.index(link) if link in FIRST else len(FIRST)
         shots.append((order, name, link, wait))
     for _, name, link, wait in sorted(shots, key=lambda s: s[0]):

@@ -2391,7 +2391,8 @@ struct SettingsView: View {
     private func openGuideShotIfAsked() {
         guard GuideShot.isActive, !Self.guideShotOpened else { return }
         Self.guideShotOpened = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+        // After the tab menu's own start (it takes the focus at launch).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
             // Into Settings first, as a person would be: at launch the focus is in the tab
             // menu, and a row can't take it from there. Another category than the setting's,
             // so the jump goes in as one from the search does.

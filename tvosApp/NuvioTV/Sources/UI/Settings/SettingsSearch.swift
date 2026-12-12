@@ -693,6 +693,16 @@ private struct SettingsSearchAnchor: ViewModifier {
                 guard let standIn, standIn.title == title, standIn.group == nil || standIn.group == group else { return }
                 focusSoon { navigator.standInReached(standIn) }
             }
+            .onChange(of: navigator.highlighted) { _, highlighted in
+                // Pictures for the guides: right after launch the tab menu can still hold the
+                // focus (and cover the categories), so the row asks for it again.
+                guard GuideShot.isActive, highlighted == row else { return }
+                for delay in [0.9, 1.9, 3.2] as [TimeInterval] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                        if navigator.highlighted == row { takeFocus() }
+                    }
+                }
+            }
     }
 
     private func check() {
