@@ -16,7 +16,7 @@ AIOStreams puts many stream add-ons (Torrentio, Comet, MediaFusion, debrid store
 2. The window shows the address of the **configuration page** and a QR code: `http://<the Apple TV's address>:8767/stremio/configure`. Open it in a browser on the computer, or scan the QR code with a phone. It is a configuration page, not an add-on address. It opens only while the AIOStreams window is open on the Apple TV.
 3. On the configuration page, go through the menus on the left:
    - **Services**: enter your debrid API key (the cogwheel on the service's row). Add a TMDB key if you have one.
-   - **Addons**: in the **Marketplace** tab, add the add-ons you want, for example Torrentio, Comet, MediaFusion or StremThru Torz. The **Nuvio plugins** card makes Nuvio's own JavaScript plugins available inside AIOStreams.
+   - **Addons**: in the **Marketplace** tab, add the add-ons you want, for example Torrentio, Comet, MediaFusion or StremThru Torz. The **Nuvio plugins** card makes Nuvio's own JavaScript plugins available inside AIOStreams: turn on Through AIOStreams in each plugin's settings first (see the plugins guide).
    - **Filters**, **Sorting** and **Formatter** are optional; the defaults work. A common tweak: turn on the **Deduplicator** in Filters.
    - **Save & Install**: choose a **password** and select **Create**. Keep the password and the UUID AIOStreams then shows; you need them to edit the configuration later.
 4. Back on the Apple TV, Nuvio notices the saved configuration and adds the AIOStreams add-on by itself ("Addon added"). There is no add-on link to copy. **Use the AIOStreams Addon** turns it on or off.

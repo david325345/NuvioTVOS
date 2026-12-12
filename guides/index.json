@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "guides": [
     {
       "id": "aiostreams",
@@ -44,7 +44,7 @@
     },
     {
       "id": "addons",
-      "title": "Add-ons and plugins",
+      "title": "Stremio add-ons",
       "file": "addons.md",
       "keywords": [
         "addon",
@@ -53,15 +53,37 @@
         "doplňk",
         "doplnek",
         "doplnk",
-        "plugin",
         "manifest",
         "stremio",
-        "cinemeta",
+        "cinemeta"
+      ]
+    },
+    {
+      "id": "plugins",
+      "title": "Plugins, plugins through AIOStreams, and CloudStream",
+      "file": "plugins.md",
+      "keywords": [
+        "plugin",
+        "scraper",
         "repository",
         "repozitář",
+        "repozitar",
         "cloudstream",
+        "cloud stream",
         "cs3",
-        "scraper"
+        "extension",
+        "rozšíř",
+        "rozsir",
+        "through aiostreams",
+        "přes aio",
+        "pres aio",
+        "nuvio plugins",
+        "provider",
+        "poskytovatel",
+        "developer mode",
+        "set up from a computer",
+        "z počítače",
+        "z pocitace"
       ]
     },
     {

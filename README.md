@@ -22,7 +22,8 @@ Short how-to guides the Settings Assistant in Nuvio (tvOS) downloads and gives t
 | debrid-p2p.md | Debrid, P2P BitTorrent |
 | media-servers.md | SMB, Jellyfin, Emby, Plex |
 | usenet.md | Usenet |
-| addons.md | Add-ons, plugins, CloudStream |
+| addons.md | Stremio add-ons |
+| plugins.md | Plugins, plugins through AIOStreams, CloudStream |
 | aiostreams.md | AIOStreams in Nuvio and hosted |
 | ai-features.md | AI Subtitles, Surprise Me, Settings Assistant, API keys |
 | advanced-about.md | Advanced, About, Sideload Updates |
