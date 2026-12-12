@@ -19,6 +19,7 @@ Where: Settings › Layout & Discovery. How Home, the details page, search and C
 - **Backdrop Expand Delay** (default 3 s, 0–10): how long before it grows.
 
 ## Continue Watching
+Selecting a Continue Watching card resumes it. Hold Select on the card for more: **Go to details** (the details page instead of the streams), **Play manually** (choose the stream), **Start from beginning**, **Remove**. There is no setting that makes a plain press open the details page.
 - **Continue Watching Row** (on): shows the row on Home.
 - **Landscape Cards** (off): wide cards in the row.
 - **Sort Order** (default Default; choices Default, Streaming Style, Separate Upcoming Row): Separate Upcoming Row moves episodes not out yet into a row of their own.
@@ -62,7 +63,7 @@ Where: Settings › Layout & Discovery › Home Catalogs (Manage). Every catalog
 
 ## Collections
 Where: Settings › Layout & Discovery › Collections (Manage). A collection is a folder card on Home that holds catalogs (tabs) from add-ons, TMDB, Trakt lists or MDBList lists.
-- **New Collection**: creates one. **Templates**: starts from a ready-made collection. **Import** and **Export**: share collections as a file or URL.
+- **New Collection**: creates one. **Templates** (Collection Templates): ready-made collections you can adjust, then add to Home: **Streaming Services** (Netflix, Disney+, Prime Video, Apple TV+, Max, Hulu, Paramount+, Peacock, Crunchyroll, with their logos), **Studios & Franchises** (A24, HBO, Pixar, Marvel, DC…), **Discover by Genre** and **Asian Film & Series**. This is how to get Netflix/Disney-style rows on Home. **Import** and **Export**: share collections as a file or URL; community sites such as Kaptain's Collection (kaptain.stream) and Xperience (xperience-app.com) build collections in a browser and give a file or link to import here.
 - For each collection: **Home** shows it on Home; **Collection pages in sidebar** gives each folder a page in the sidebar with your Home layout.
 - In a collection's editor (Edit Collection): its name; **Pin above catalogs** (off) puts it above the normal Home rows; **Focus glow** (on) a soft glow around focused folder cards; **Show All tab** (on) an All tab across the folder's tabs; **Show focused-title hero** (on) the focused title's backdrop and details above the rows; **Add folder** adds a folder.
 - In a folder: **Play focus GIF** shows the folder's GIF when focused; **Hide title** hides the folder name on its card; **Add Catalog**, **Add TMDB Source**, **Add Trakt List**, **Add MDBList** add tabs.

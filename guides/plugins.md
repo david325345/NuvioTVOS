@@ -36,7 +36,7 @@ With AIOStreams running inside Nuvio, a plugin can be one of AIOStreams' add-ons
 4. Save the configuration. While AIOStreams runs with its add-on on, Nuvio leaves those plugins' own streams, subtitles, catalogs and details out; their ratings stay in Nuvio (AIOStreams has none).
 Notes:
 - Results come through AIOStreams when the plugin has finished searching (not while it searches).
-- Usenet streams from plugins (Usenet Direct, NimeToDex NZB…) come through AIOStreams and play with Nuvio's Usenet servers.
+- Usenet streams from plugins (Usenet Direct, NimeToDex NZB…) come through AIOStreams and play with Nuvio's Usenet servers. Usenet Direct has its own guide (usenet-direct).
 - Without AIOStreams, or with Through AIOStreams off, the plugin shows directly again. Turning off Use Plugins also empties the Nuvio plugins card.
 
 ## CloudStream plugins

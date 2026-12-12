@@ -25,5 +25,6 @@ Where: Settings › Playback › Smart Stream Selection and Source Filters & Sor
 - Debrid only: Cached Only on, so uncached torrents don't start downloading.
 
 ## Problems
+- **"No cached streams found" or no streams in one profile while another profile has them**: Cached Only is on in this profile (settings are per profile). Turn it off here, or select **All cache** in the empty list to see the rest for now.
 - **Wrong stream auto-plays**: turn on Use Top Result and order the add-ons, or turn off Auto Select Stream and pick by hand (or hold Play).
 - **4K stutters or the Apple TV gets hot**: keep Prefer Hardware Decoded Streams on and avoid AV1 streams.

@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "guides": [
     {
       "id": "aiostreams",
@@ -18,7 +18,25 @@
         "konfigura",
         "marketplace",
         "node.js",
-        "nodejs"
+        "nodejs",
+        "nntp",
+        "stremio nntp",
+        "newznab",
+        "public instance",
+        "veřejn",
+        "verejn",
+        "elfhosted",
+        "memory",
+        "paměť",
+        "pamet",
+        "zátěž",
+        "zatez",
+        "výkon",
+        "vykon",
+        "load on",
+        "2.39",
+        "proxy auth",
+        "always use my servers"
       ]
     },
     {
@@ -39,7 +57,65 @@
         "připojení",
         "tune",
         "read ahead",
-        "speed limit"
+        "speed limit",
+        "usenet provider",
+        "backbone",
+        "block account",
+        "obfuscat",
+        "remux",
+        "iso",
+        "bdmv",
+        "7z",
+        "rar",
+        "dlouho načít",
+        "dlouho nacit",
+        "pomalý start",
+        "pomaly start",
+        "start time",
+        "public instance",
+        "veřejn",
+        "verejn",
+        "same address",
+        "stejné adres",
+        "stejne adres",
+        "ip address",
+        "ip adres",
+        "warning",
+        "varování",
+        "varovani",
+        "always use my servers",
+        "429"
+      ]
+    },
+    {
+      "id": "usenet-direct",
+      "title": "Usenet Direct (plugin)",
+      "file": "usenet-direct.md",
+      "keywords": [
+        "usenet direct",
+        "usenetdirect",
+        "usenet-direct",
+        "indexer",
+        "indexér",
+        "newznab",
+        "nzbgeek",
+        "althub",
+        "drunkenslug",
+        "dognzb",
+        "usenet-crawler",
+        "usenet crawler",
+        "ninjacentral",
+        "nzbfinder",
+        "custom indexer",
+        "vlastní indexer",
+        "vlastni indexer",
+        "priority",
+        "priorit",
+        "titulky",
+        "api hits",
+        "daily limit",
+        "denní limit",
+        "denni limit"
       ]
     },
     {
@@ -83,7 +159,8 @@
         "developer mode",
         "set up from a computer",
         "z počítače",
-        "z pocitace"
+        "z pocitace",
+        "usenet direct"
       ]
     },
     {
@@ -136,7 +213,21 @@
         "pin lock",
         "pin kód",
         "pin kod",
-        "synchroniz"
+        "synchroniz",
+        "primary profile",
+        "primární profil",
+        "primarni profil",
+        "primary profile's",
+        "reinstal",
+        "certifik",
+        "certificate",
+        "expired",
+        "vypršel",
+        "vyprsel",
+        "read-only",
+        "jen pro čtení",
+        "jen pro cteni",
+        "save to nuvio account"
       ]
     },
     {
@@ -176,7 +267,13 @@
         "ikony",
         "rohy",
         "zaoblení",
-        "zaobleni"
+        "zaobleni",
+        "live tv",
+        "iptv",
+        "m3u",
+        "xtream",
+        "stalker",
+        "televiz"
       ]
     },
     {
@@ -215,7 +312,20 @@
         "řádky",
         "radky",
         "domovská",
-        "domovska"
+        "domovska",
+        "netflix",
+        "disney",
+        "hbo",
+        "streaming services",
+        "collection templates",
+        "šablony kolekc",
+        "sablony kolekc",
+        "kaptain",
+        "xperience",
+        "go to details",
+        "long press",
+        "podržet",
+        "podrzet"
       ]
     },
     {
@@ -232,7 +342,11 @@
         "plochu",
         "dock",
         "carousel",
-        "karusel"
+        "karusel",
+        "configure account",
+        "source settings",
+        "integration settings",
+        "diagnostic"
       ]
     },
     {
@@ -369,7 +483,15 @@
         "last link",
         "zdroje",
         "výběr streamu",
-        "vyber streamu"
+        "vyber streamu",
+        "no cached streams",
+        "cached only",
+        "all cache",
+        "no streams",
+        "žádné streamy",
+        "zadne streamy",
+        "nenašl",
+        "nenasl"
       ]
     },
     {
@@ -462,7 +584,18 @@
         "language of titles",
         "překlad názvů",
         "artwork",
-        "obrázk"
+        "obrázk",
+        "cast",
+        "herci",
+        "herců",
+        "hercu",
+        "obsazení",
+        "obsazeni",
+        "photos",
+        "fotk",
+        "initials",
+        "iniciál",
+        "inicial"
       ]
     },
     {

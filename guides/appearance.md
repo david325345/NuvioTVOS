@@ -12,6 +12,7 @@ Where: Settings › Appearance. How Nuvio looks: cards, sidebar, colors, font, l
 - **Calendar** (on): shows the Calendar section (upcoming episodes and releases from your library).
 - **Watch Party** (on): shows Watch Party in the sidebar.
 - **Live TV** (off): shows Live TV in the navigation. **Show Live TV Row on Home** (on, only with Live TV set up) pins favourite and recent channels on Home.
+  To set up Live TV (IPTV): turn on Live TV here, open Live TV in the navigation and add a source: an **M3U playlist** (its URL), **Xtream Codes** or a **Stalker Portal** (address and login), or import channels from an installed add-on that has Live TV. With Xtream Codes or a Stalker portal, the portal's Movies and Series can be browsed too.
 - **Press Back Twice to Exit** (off): when Back would leave Nuvio, the first press shows a reminder and a second press within 3 seconds leaves.
 
 ## Nuvio Android TV Styling

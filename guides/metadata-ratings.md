@@ -19,5 +19,6 @@ MDBList Setup:
 - **Add-on Custom Icons**: image URLs to replace the icons of ratings that come from add-ons.
 
 ## Problems
+- **Cast shows initials instead of photos** (or no cast at all): the photos come from TMDB. Enter the TMDB API Key, turn on Enable TMDB and keep the Credits module on. Without TMDB, Cinemeta gives only the names.
 - **No ratings** (or "No rating providers found"): Enable MDBList Ratings with a valid key, and turn on providers in Rating Providers & Order. The free key has a daily limit.
 - **Details in the wrong language**: set TMDB's Language and keep Basic Info on; for Home rows turn on Home Screen Enrichment.

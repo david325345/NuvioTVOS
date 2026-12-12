@@ -21,10 +21,11 @@ Short how-to guides the Settings Assistant in Nuvio (tvOS) downloads and gives t
 | metadata-ratings.md | TMDB, MDBList ratings |
 | debrid-p2p.md | Debrid, P2P BitTorrent |
 | media-servers.md | SMB, Jellyfin, Emby, Plex |
-| usenet.md | Usenet |
+| usenet.md | Usenet: providers and indexers, the three ways, why on the Apple TV, what plays, starting time |
+| usenet-direct.md | The Usenet Direct plugin: install, indexers, priorities, Titulky.com, through AIOStreams |
 | addons.md | Stremio add-ons |
 | plugins.md | Plugins, plugins through AIOStreams, CloudStream |
-| aiostreams.md | AIOStreams in Nuvio and hosted |
+| aiostreams.md | AIOStreams in Nuvio and hosted, Usenet through AIOStreams (NNTP), load on the Apple TV |
 | ai-features.md | AI Subtitles, Surprise Me, Settings Assistant, API keys |
 | advanced-about.md | Advanced, About, Sideload Updates |
 
