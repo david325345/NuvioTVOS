@@ -4,7 +4,7 @@
 #   scripts/guide-shots.sh <NuvioTV.app> <list.tsv> <output folder> <simulator udid> [originals folder]
 # The list: one shot per line, "name<TAB>setting link or category<TAB>seconds to wait"
 # (scripts/guide-shots-list.py makes it). With GUIDE_SHOTS_PUSH (a git URL), the folder goes to
-# its guide-shots-out branch every 40 pictures, so they can be looked at while the rest are taken.
+# its guide-shots-out branch (or GUIDE_SHOTS_BRANCH) every 40 pictures, so they can be looked at while the rest are taken.
 # The screenshots themselves (PNG, as the simulator takes them) go to the originals folder.
 set -euo pipefail
 app="$1"; list="$2"; out="$3"; udid="$4"; originals="${5:-$(mktemp -d)}"
@@ -20,7 +20,7 @@ publish() {
     git add -A
     git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
       commit -qm "Guide pictures ($(ls -1 *.jpg 2>/dev/null | wc -l | tr -d ' '))" || true
-    git push -qf "$GUIDE_SHOTS_PUSH" HEAD:refs/heads/guide-shots-out || echo "::warning::Couldn't push the pictures."
+    git push -qf "$GUIDE_SHOTS_PUSH" "HEAD:refs/heads/${GUIDE_SHOTS_BRANCH:-guide-shots-out}" || echo "::warning::Couldn't push the pictures."
   )
 }
 

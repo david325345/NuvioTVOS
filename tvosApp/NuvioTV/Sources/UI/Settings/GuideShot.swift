@@ -54,7 +54,8 @@ struct GuideShotScroller: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             guard window != nil else { return }
-            for delay in [0.3, 1.0, 2.0, 3.5] as [TimeInterval] {
+            // Again while a big list (Integrations) is still being laid out.
+            for delay in [0.3, 1.0, 2.0, 3.5, 5.0, 6.5] as [TimeInterval] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.scrollIntoView() }
             }
         }

@@ -4,6 +4,13 @@ on:
   push:
     branches: [guide-shots]
   workflow_dispatch:
+    inputs:
+      list:
+        description: "The list of pictures to take"
+        default: scripts/guide-shots.tsv
+      branch:
+        description: "The branch the pictures go to"
+        default: guide-shots-out
 
 permissions:
   contents: write
@@ -41,10 +48,11 @@ jobs:
       - name: Take the pictures
         env:
           GUIDE_SHOTS_PUSH: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+          GUIDE_SHOTS_BRANCH: ${{ inputs.branch || 'guide-shots-out' }}
         run: |
           app=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 2 -name "NuvioTV.app" -path "*appletvsimulator*" | head -1)
           echo "App: $app"
-          bash scripts/guide-shots.sh "$app" scripts/guide-shots.tsv "$RUNNER_TEMP/shots" "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/originals"
+          bash scripts/guide-shots.sh "$app" "${{ inputs.list || 'scripts/guide-shots.tsv' }}" "$RUNNER_TEMP/shots" "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/originals"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
