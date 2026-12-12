@@ -5683,6 +5683,8 @@ private struct TVMainTabView: View {
     /// Counts the times focus has left the Nuvio sidebar for the page.
     @State private var nuvioRailExitCount = 0
     @State private var selectedSettingsCategory: SettingsCategory = .account
+    /// Settings' search, kept here as the category is: see `SettingsSearchState`.
+    @State private var settingsSearch = SettingsSearchState()
     @State private var collectionDestinations: [CollectionHomeDestination] = []
     @State private var directCollectionDestinations: [CollectionHomeDestination] = []
     @State private var genreCollectionDestinations: [CollectionHomeDestination] = []
@@ -5958,6 +5960,7 @@ private struct TVMainTabView: View {
     private var settingsTabContent: some View {
         SettingsView(
             selectedCategory: $selectedSettingsCategory,
+            search: $settingsSearch,
             activeProfile: displayedProfile,
             accountEmail: accountEmail,
             isAuthenticated: isAuthenticated,

@@ -1906,8 +1906,52 @@ extension EnvironmentValues {
     }
 }
 
+/// The Settings search: whether it is open, its query, where its focus is
+/// going and the result last opened. `TVMainTabView` keeps it, as it keeps the
+/// selected category, because the Settings page can be built again while it
+/// is in use: tvOS 27.2's sidebar tab view does that while the system keyboard
+/// loads for the first time in the app, right after the search opens, and the
+/// Nuvio Icon Sidebar does it each time Settings is shown. Kept in the page,
+/// the search would start over closed.
+struct SettingsSearchState {
+    /// The search, keyboard and results, fills the screen.
+    var isOpen = false
+    var query = ""
+    /// The focus is on its way to the keyboard.
+    var keyboardFocusPending = false
+    /// The result last opened, for the focus when Back returns to the results.
+    var lastResultID: String?
+
+    /// The search field selected: the search opens and the focus goes to its keyboard.
+    mutating func open() {
+        isOpen = true
+        keyboardFocusPending = true
+    }
+
+    /// The search gives way and keeps its query. The keyboard focus is
+    /// dropped here rather than when the search's pane goes, so a page built
+    /// again while the search is open still sends the focus to the keyboard.
+    mutating func close() {
+        isOpen = false
+        keyboardFocusPending = false
+    }
+
+    /// A result opened: the search gives way to its page.
+    mutating func openResult(_ id: String) {
+        lastResultID = id
+        close()
+    }
+
+    /// Back from a result's page: the results again, where that result, not
+    /// the keyboard, takes the focus.
+    mutating func returnToResults() {
+        isOpen = true
+    }
+}
+
 struct SettingsView: View {
     @Binding var selectedCategory: SettingsCategory
+    @Binding var search: SettingsSearchState
     let activeProfile: Profile?
     let accountEmail: String?
     let isAuthenticated: Bool
@@ -1923,6 +1967,7 @@ struct SettingsView: View {
 
     init(
         selectedCategory: Binding<SettingsCategory>,
+        search: Binding<SettingsSearchState>,
         activeProfile: Profile? = nil,
         accountEmail: String? = nil,
         isAuthenticated: Bool = false,
@@ -1937,6 +1982,7 @@ struct SettingsView: View {
         onSwitchProfile: (() -> Void)? = nil
     ) {
         self._selectedCategory = selectedCategory
+        self._search = search
         self.activeProfile = activeProfile
         self.accountEmail = accountEmail
         self.isAuthenticated = isAuthenticated
@@ -1970,19 +2016,11 @@ struct SettingsView: View {
     /// an earlier timer clear `pageOpening` or hijack focus for a newer one.
     @State private var pageTransitionGeneration: UInt = 0
 
-    /// Search in Settings: the query, and whether the search (keyboard and
-    /// results) fills the detail pane.
-    @State private var searchQuery = ""
-    @State private var searchOpen = false
-    /// The result last opened, for the focus when Back returns to the results.
-    @State private var lastSearchResultID: String?
     /// The result to give the focus back to as the results show again.
     @State private var refocusedSearchResult: String?
     @FocusState private var focusedSearchResult: String?
     /// The search field and its clear button in the categories column.
     @FocusState private var searchFieldFocus: SettingsSearchFieldFocus?
-    /// The focus is on its way to the keyboard in the detail pane.
-    @State private var searchKeyboardFocusPending = false
     @ObservedObject private var searchNavigator = SettingsSearchNavigator.shared
 
     /// Settings is grouped as on desktop while the Nuvio sidebar is in use.
@@ -2023,7 +2061,7 @@ struct SettingsView: View {
             HStack(spacing: 0) {
                 // The search takes the whole screen while it is open: tvOS lays
                 // its linear keyboard across the screen's width, as in Search.
-                if !searchOpen {
+                if !search.isOpen {
                     categoryGrid
                         .focusSection()
                         .defaultFocusIfAvailable($focusedCategory, selectedCategory)
@@ -2050,13 +2088,13 @@ struct SettingsView: View {
                 }
 
                 Group {
-                    if searchOpen {
+                    if search.isOpen {
                         SettingsSearchPane(
-                            query: $searchQuery,
+                            query: $search.query,
                             accentColor: accentColor,
                             focusedResult: $focusedSearchResult,
                             refocusedResult: $refocusedSearchResult,
-                            keyboardFocusPending: $searchKeyboardFocusPending,
+                            keyboardFocusPending: $search.keyboardFocusPending,
                             onOpen: openSearchResult
                         )
                     } else if usesGroups && !groupPageOpen {
@@ -2105,12 +2143,12 @@ struct SettingsView: View {
                 // Back from a setting returns focus to its selected category;
                 // Back from the category list remains handled by the TabView.
                 .onExitCommand {
-                    if searchOpen {
+                    if search.isOpen {
                         // Back from the search: to the search field, which keeps the query.
                         closeSearch()
                         return
                     }
-                    if searchNavigator.returnsToResults, !searchQuery.isEmpty {
+                    if searchNavigator.returnsToResults, !search.query.isEmpty {
                         returnToSearchResults()
                         return
                     }
@@ -2155,7 +2193,7 @@ struct SettingsView: View {
                 .animation(.easeInOut(duration: 0.2), value: searchNavigator.notice)
                 // Back closed the pages a search result opened: on to the results.
                 .onChange(of: searchNavigator.resultsRequest) { _, _ in
-                    guard searchNavigator.returnsToResults, !searchQuery.isEmpty else { return }
+                    guard searchNavigator.returnsToResults, !search.query.isEmpty else { return }
                     returnToSearchResults()
                 }
                 .onChange(of: usesGroups) { _, isGrouped in
@@ -2339,8 +2377,7 @@ struct SettingsView: View {
 
     /// Goes to a setting a search found: its category (and page), focus on its row.
     private func openSearchResult(_ entry: SettingsSearchEntry) {
-        lastSearchResultID = entry.id
-        searchOpen = false
+        search.openResult(entry.id)
         searchNavigator.go(to: entry)
         guard let category = entry.settingsCategory else { return }
         if usesGroups { groupPageOpen = true }
@@ -2351,21 +2388,20 @@ struct SettingsView: View {
 
     private func returnToSearchResults() {
         searchNavigator.cancel()
-        searchOpen = true
+        search.returnToResults()
         // The results bring its row into view and give it the focus.
-        refocusedSearchResult = lastSearchResultID
+        refocusedSearchResult = search.lastResultID
     }
 
     /// The search field selected: the search fills the screen and the focus goes
     /// to its keyboard, so typing and dictating happen there.
     private func openSearch() {
         searchNavigator.cancel()
-        searchOpen = true
-        searchKeyboardFocusPending = true
+        search.open()
     }
 
     private func closeSearch() {
-        searchOpen = false
+        search.close()
         searchNavigator.cancel()
         // Once the categories column, which holds the field, is back.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { searchFieldFocus = .field }
@@ -2373,14 +2409,14 @@ struct SettingsView: View {
 
     /// The clear button: the query goes, the focus to the field.
     private func clearSearch() {
-        searchQuery = ""
+        search.query = ""
         searchNavigator.cancel()
         DispatchQueue.main.async { searchFieldFocus = .field }
     }
 
     /// A category picked by hand: the search gives way to it.
     private func leaveSearch() {
-        searchOpen = false
+        search.close()
         searchNavigator.cancel()
     }
 
@@ -2399,7 +2435,7 @@ struct SettingsView: View {
                     .layoutPriority(1)
 
                 SettingsSearchFieldButton(
-                    query: searchQuery,
+                    query: search.query,
                     isFocused: searchFieldFocus == .field,
                     action: openSearch
                 )
@@ -2408,7 +2444,7 @@ struct SettingsView: View {
 
                 // Its own button beside the field: one inside the field's button
                 // can't take the focus.
-                if !searchQuery.isEmpty {
+                if !search.query.isEmpty {
                     SettingsSearchClearButton(
                         isFocused: searchFieldFocus == .clear,
                         action: clearSearch
@@ -2416,7 +2452,7 @@ struct SettingsView: View {
                     .focused($searchFieldFocus, equals: .clear)
                 }
             }
-            .onChange(of: searchQuery) { _, query in
+            .onChange(of: search.query) { _, query in
                 if query.isEmpty { searchNavigator.cancel() }
             }
 
@@ -2650,6 +2686,7 @@ private struct SettingsSearchFieldButton: View {
         }
         .buttonStyle(PosterCardButtonStyle())
         .focusEffectDisabledIfAvailable()
+        .accessibilityIdentifier("settings-search-field")
     }
 }
 
@@ -2732,7 +2769,6 @@ private struct SettingsSearchPane: View {
                 keyboardFocusPending = false
             }
         )
-        .onDisappear { keyboardFocusPending = false }
     }
 
     private func results(topPadding: CGFloat) -> some View {
@@ -28438,9 +28474,10 @@ private struct SettingsSearchGlassBackground<S: InsettableShape>: ViewModifier {
 #if DEBUG
 private struct SettingsViewPreviewHost: View {
     @State private var selectedCategory: SettingsCategory = .account
+    @State private var search = SettingsSearchState()
 
     var body: some View {
-        SettingsView(selectedCategory: $selectedCategory)
+        SettingsView(selectedCategory: $selectedCategory, search: $search)
     }
 }
 
