@@ -675,6 +675,7 @@ private struct SettingsSearchAnchor: ViewModifier {
                         .strokeBorder(GuideShot.frameColor, lineWidth: 6)
                         .padding(-7)
                         .shadow(color: GuideShot.frameColor.opacity(0.6), radius: 15)
+                        .background(GuideShotScroller())
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 } else if navigator.highlighted == row {

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Pictures for the guides (fork only): launched with `-NuvioGuideShot <setting link>`, Nuvio
 /// skips the sign-in and the profile picker, opens Settings at that setting the way a search
@@ -26,5 +27,47 @@ enum GuideShot {
     /// A category to open at its top.
     static var category: SettingsCategory? {
         target.flatMap { SettingsCategory(rawValue: $0) }
+    }
+}
+
+/// Pictures for the guides: brings the framed row into view by scrolling the list it's in,
+/// whatever has the focus (a row far down doesn't always get it right after launch).
+struct GuideShotScroller: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let view = ScrollingView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+
+    final class ScrollingView: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            for delay in [0.3, 1.0, 2.0, 3.5] as [TimeInterval] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.scrollIntoView() }
+            }
+        }
+
+        /// The row in the middle of the list that scrolls up and down.
+        private func scrollIntoView() {
+            guard window != nil else { return }
+            var view = superview
+            while let current = view {
+                if let scroll = current as? UIScrollView,
+                   scroll.contentSize.height > scroll.bounds.height + 1 {
+                    let rect = convert(bounds, to: scroll)
+                    let inset = scroll.adjustedContentInset
+                    let highest = scroll.contentSize.height + inset.bottom - scroll.bounds.height
+                    let y = min(max(-inset.top, rect.midY - scroll.bounds.height / 2), max(-inset.top, highest))
+                    if abs(scroll.contentOffset.y - y) > 1 {
+                        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: false)
+                    }
+                    return
+                }
+                view = current.superview
+            }
+        }
     }
 }
