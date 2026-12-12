@@ -9,10 +9,10 @@ Usenet Direct finds releases; it doesn't download them. The provider (Eweka, New
 - The API key of at least one indexer: on the indexer's website, in your profile (NZBGeek: nzbgeek.info › Profile; altHUB: althub.co.za › Profile; Usenet-Crawler: usenet-crawler.com › Profile; DogNZB: dognzb.cr › Profile). Another Newznab indexer (DrunkenSlug, NinjaCentral, NZBFinder…) goes in the custom indexer.
 
 ## Install
-1. Settings › Integrations › Plugins: turn on **Use Plugins**.
-2. **Repository URL**: enter `https://raw.githubusercontent.com/david325345/nuvio-plugins/main/manifest.json` and add it. The repository list syncs with your Nuvio account, so adding it on nuvio.tv works too.
+1. Settings › Integrations › Plugins: turn on [Use Plugins](setting:tvos_settings_plugins_enabled).
+2. [Repository URL](setting:tvos_settings_plugin_repository_url): enter `https://raw.githubusercontent.com/david325345/nuvio-plugins/main/manifest.json` and add it. The repository list syncs with your Nuvio account, so adding it on nuvio.tv works too.
 3. Usenet Direct appears under Providers. Open it, then its **Settings**.
-4. Typing keys with the Siri Remote is slow: **Set Up from a Computer** (in Plugins) shows an address and a QR code. Open it in a browser on a computer or phone on the same network to enter the keys, run a test search and read the log. It works only while that screen is open on the Apple TV.
+4. Typing keys with the Siri Remote is slow: [Set Up from a Computer](setting:tvos_settings_plugins_web_setup) (in Plugins) shows an address and a QR code. Open it in a browser on a computer or phone on the same network to enter the keys, run a test search and read the log. It works only while that screen is open on the Apple TV.
 
 ## Settings
 - **NZBGeek / altHUB / Usenet-Crawler / DogNZB API key**: the key of each indexer you have. Every indexer with a key is searched.

@@ -3,6 +3,8 @@
 Short how-to guides the Settings Assistant in Nuvio (tvOS) downloads and gives the AI with a question asked in the Settings search, next to the list of settings. Together they cover every setting of Nuvio's Settings: what it does, its default and choices, what it depends on, common tasks and problems, and the steps outside the app (a website, a provider).
 
 - `guides/index.json`: the guides, each with a title, its file and keywords in English and Czech. Nuvio sends every guide while they fit 48,000 characters together; past that, the ones whose keywords appear in the question, most matching first. Keep keywords specific: a short one that appears inside other words ("nas" in "nastavit") would pick its guide for unrelated questions.
+A setting's name is a link to the setting, `[Name](setting:key)`, which Nuvio shows as a button that goes to it (on GitHub it reads as the name). `scripts/link_settings_guides.py` in NuvioTVOS writes them from the settings list: write a setting's name in bold and run it. Raise `version` in `index.json` with every change, so Nuvio downloads the guides again (a guide with a lower version than the app's own isn't used).
+
 - `guides/*.md`: one guide per area. Name settings exactly as the app does, with their path (Settings › Integrations › …).
 
 | Guide | Area |
