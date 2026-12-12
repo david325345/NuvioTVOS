@@ -30,7 +30,7 @@ Selecting a Continue Watching card resumes it. Hold Select on the card for more:
 Which service fills Continue Watching (Nuvio Sync, Trakt, Simkl, MDBList, WeTrakr) is chosen in Settings › Integrations › Continue Watching & Scrobbling (see the trackers guide).
 
 ## Calendar
-- [Today Row](setting:settings_calendar_today_row) (on): a Home row with episodes, anime and movies from your library that come out today. Uses TMDB (needs TMDB turned on with a key).
+- [Today Row](setting:settings_calendar_today_row) (on): a Home row with the episodes, anime and movies that come out today for the titles you follow in the calendar. Uses TMDB (needs TMDB turned on with a key). The calendar itself is in the calendar guide.
 
 ## Live TV
 - [Show Live TV on Home](setting:iptv_show_home_row;group=nav_live_tv) (on, only with Live TV set up): favourite and recent channels and portal VOD rows on Home.
@@ -62,7 +62,7 @@ Where: Settings › Layout & Discovery › Home Catalogs (Manage). Every catalog
 - "No rows recorded yet" or "No catalogs recorded yet": open Home once so Nuvio sees the catalogs.
 
 ## Collections
-Where: Settings › Layout & Discovery › Collections (Manage). A collection is a folder card on Home that holds catalogs (tabs) from add-ons, TMDB, Trakt lists or MDBList lists.
+Where: Settings › Layout & Discovery › Collections (Manage). A collection is a folder card on Home that holds catalogs (tabs) from add-ons, TMDB, Trakt lists or MDBList lists. Step by step, with import, sync and problems, in the collections guide.
 - [New Collection](setting:tvos_settings_new_collection): creates one. [Templates](setting:=Templates) (Collection Templates): ready-made collections you can adjust, then add to Home: **Streaming Services** (Netflix, Disney+, Prime Video, Apple TV+, Max, Hulu, Paramount+, Peacock, Crunchyroll, with their logos), **Studios & Franchises** (A24, HBO, Pixar, Marvel, DC…), **Discover by Genre** and **Asian Film & Series**. This is how to get Netflix/Disney-style rows on Home. [Import](setting:action_import) and [Export](setting:tvos_settings_export): share collections as a file or URL; community sites such as Kaptain's Collection (kaptain.stream) and Xperience (xperience-app.com) build collections in a browser and give a file or link to import here.
 - For each collection: [Home](setting:nav_home) shows it on Home; [Collection pages in sidebar](setting:collection_home_sidebar_title) gives each folder a page in the sidebar with your Home layout.
 - In a collection's editor (Edit Collection): its name; [Pin above catalogs](setting:tvos_settings_pin_above_catalogs) (off) puts it above the normal Home rows; [Focus glow](setting:tvos_settings_focus_glow) (on) a soft glow around focused folder cards; [Show All tab](setting:tvos_settings_show_all_tab) (on) an All tab across the folder's tabs; [Show focused-title hero](setting:tvos_settings_show_focused_hero) (on) the focused title's backdrop and details above the rows; [Add folder](setting:tvos_settings_add_folder) adds a folder.
