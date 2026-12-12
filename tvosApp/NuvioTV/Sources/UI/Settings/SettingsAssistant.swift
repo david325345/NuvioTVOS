@@ -179,20 +179,28 @@ enum SettingsAssistantPrompt {
 
     /// The guides for a question, within the budget.
     static func guides(_ guides: [SettingsAssistantGuide], for question: String, budget: Int = guideBudget) -> [SettingsAssistantGuide] {
-        if guides.reduce(0, { $0 + $1.text.count }) <= budget { return guides }
+        let total = guides.reduce(0) { sum, guide in sum + guide.text.count }
+        if total <= budget { return guides }
+
+        struct Ranked {
+            let hits: Int
+            let order: Int
+            let guide: SettingsAssistantGuide
+        }
         let words = folded(question)
-        let ranked = guides.enumerated()
-            .map { index, guide -> (Int, Int, SettingsAssistantGuide) in
-                let hits = guide.keywords.filter { words.contains(folded($0)) }.count
-                return (hits, index, guide)
-            }
-            .filter { $0.0 > 0 }
-            .sorted { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }
+        var ranked: [Ranked] = []
+        for (order, guide) in guides.enumerated() {
+            let hits = guide.keywords.filter { keyword in words.contains(folded(keyword)) }.count
+            if hits > 0 { ranked.append(Ranked(hits: hits, order: order, guide: guide)) }
+        }
+        ranked.sort { lhs, rhs in
+            lhs.hits != rhs.hits ? lhs.hits > rhs.hits : lhs.order < rhs.order
+        }
         var chosen: [SettingsAssistantGuide] = []
         var used = 0
-        for (_, _, guide) in ranked where used + guide.text.count <= budget {
-            chosen.append(guide)
-            used += guide.text.count
+        for item in ranked where used + item.guide.text.count <= budget {
+            chosen.append(item.guide)
+            used += item.guide.text.count
         }
         return chosen
     }
