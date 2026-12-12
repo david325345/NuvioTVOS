@@ -2393,13 +2393,22 @@ struct SettingsView: View {
         Self.guideShotOpened = true
         // After the tab menu's own start (it takes the focus at launch).
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-            // Into Settings first, as a person would be: at launch the focus is in the tab
-            // menu, and a row can't take it from there. Another category than the setting's,
-            // so the jump goes in as one from the search does.
+            // Into Settings first: the focus on a category, so the tab menu closes. For a
+            // setting, another category than its own, so the jump goes in as one from the
+            // search does.
             let entry = GuideShot.entry
-            openGuideShotCategory(GuideShot.category ?? (entry?.settingsCategory == .about ? .account : .about))
+            let start = GuideShot.category ?? (entry?.settingsCategory == .about ? .account : .about)
+            openGuideShotCategory(start)
+            for delay in [0.3, 1.2] as [TimeInterval] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { focusedCategory = start }
+            }
             guard let entry else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { openSearchResult(entry) }
+            // Then as a person does: the search opens (its keyboard takes the focus), and the
+            // setting is opened from it, so the focus has nowhere to be but on its row.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                openSearch()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { openSearchResult(entry) }
+            }
         }
     }
 
