@@ -77,6 +77,43 @@ final class SettingsAssistantTests: XCTestCase {
         XCTAssertEqual(index.guides.first?.keywords, ["aio"])
     }
 
+    func testTheGuidesAreAskedForChangesAndKeptWhenUnchanged() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [GuideServerStub.self]
+        let session = URLSession(configuration: configuration)
+        let cacheURL = FileManager.default.temporaryDirectory.appendingPathComponent("guides-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: cacheURL) }
+        let index = #"{"version":1,"guides":[{"id":"a","title":"A","file":"a.md","keywords":["x"]}]}"#
+        GuideServerStub.reset([
+            "index.json": (200, ["ETag": "\"v1\""], Data(index.utf8)),
+            "a.md": (200, [:], Data("Guide A".utf8)),
+        ])
+        let store = SettingsAssistantGuideStore(session: session, cacheURL: cacheURL, checkInterval: 0)
+
+        let first = try await store.guides()
+        XCTAssertEqual(first.map(\.text), ["Guide A"])
+
+        // Unchanged: one request with the ETag, answered 304, and nothing downloaded again.
+        GuideServerStub.reset(["index.json": (304, [:], Data())])
+        let second = try await store.guides()
+        XCTAssertEqual(second.map(\.text), ["Guide A"])
+        XCTAssertEqual(GuideServerStub.requests.map(\.url?.lastPathComponent), ["index.json"])
+        XCTAssertEqual(GuideServerStub.requests.first?.value(forHTTPHeaderField: "If-None-Match"), "\"v1\"")
+
+        // Changed: the guides are downloaded again.
+        GuideServerStub.reset([
+            "index.json": (200, ["ETag": "\"v2\""], Data(index.utf8)),
+            "a.md": (200, [:], Data("Guide A, new".utf8)),
+        ])
+        let third = try await store.guides()
+        XCTAssertEqual(third.map(\.text), ["Guide A, new"])
+
+        // Offline: the guides kept.
+        GuideServerStub.reset([:])
+        let fourth = try await store.guides()
+        XCTAssertEqual(fourth.map(\.text), ["Guide A, new"])
+    }
+
     func testWithoutAProviderTheAssistantIsOff() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "SettingsAssistantTests"))
         defaults.removePersistentDomain(forName: "SettingsAssistantTests")
@@ -92,4 +129,41 @@ final class SettingsAssistantTests: XCTestCase {
         defaults.set("an-old-model", forKey: SettingsKey.settingsAssistantModel)
         XCTAssertEqual(SettingsAssistantSettings.configuration(defaults: defaults).model, SurpriseMeAIProvider.gemini.defaultModel)
     }
+}
+
+/// Answers the guide store's requests by file name; an unknown file fails like no connection.
+private final class GuideServerStub: URLProtocol {
+    private static let lock = NSLock()
+    private static var responses: [String: (Int, [String: String], Data)] = [:]
+    private static var recorded: [URLRequest] = []
+
+    static var requests: [URLRequest] { lock.withLock { recorded } }
+
+    static func reset(_ responses: [String: (Int, [String: String], Data)]) {
+        lock.withLock {
+            self.responses = responses
+            recorded = []
+        }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let answer = Self.lock.withLock { () -> (Int, [String: String], Data)? in
+            Self.recorded.append(request)
+            return Self.responses[url.lastPathComponent]
+        }
+        guard let answer,
+              let response = HTTPURLResponse(url: url, statusCode: answer.0, httpVersion: "HTTP/1.1", headerFields: answer.1) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: answer.2)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
