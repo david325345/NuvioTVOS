@@ -1,0 +1,40 @@
+category-account-profiles	Account & Profiles	-
+category-appearance	Appearance	-
+category-layout-discovery	Layout & Discovery	-
+category-integrations	Integrations	-
+category-playback	Playback	-
+category-subtitle-style	Subtitle Style	-
+category-advanced	Advanced	-
+category-about	About	-
+integrations-usenet-add-server	usenet_add_server	reached
+integrations-usenet-always-use-my-servers	usenet_prefer_own_title	reached
+layout-discovery-stream-list-manage-badges	tvos_settings_manage_badges	reached
+playback-smart-stream-selection-auto-select-stream	tvos_settings_auto_select_stream	reached
+account-profiles-profiles-switch-profile	profile_change	reached
+account-profiles-profiles-profile-name	profile_name_placeholder	reached
+account-profiles-profiles-choose-avatar	profile_choose_avatar	reached
+account-profiles-profiles-profile-background	profile_background_title	reached
+account-profiles-profiles-profile-pin-lock	profile_pin_title	reached
+account-profiles-profiles-remember-last-profile	advanced_remember_last_profile	reached
+account-profiles-profiles-choose-profile-on-return	profile_select_on_return	reached
+account-profiles-account-sync-watched-state	tvos_account_sync_watched	reached
+account-profiles-account-icloud-settings-sync	tvos_account_icloud_sync	reached
+account-profiles-account-sync-now	tvos_settings_icloud_sync_now	stand-in
+account-profiles-account-reconnect-account	reauth_action_title	stand-in
+account-profiles-account-sign-out	tvos_account_sign_out	stand-in
+account-profiles-account-sign-in	tvos_account_sign_in	reached
+appearance-card-poster-style-card-size	settings_poster_card_size	reached
+appearance-card-poster-style-corner-radius	settings_poster_card_radius	reached
+appearance-card-poster-style-liquid-glass-cards	tvos_liquid_glass_cards	reached
+appearance-custom-poster-url	=Custom%20Poster%20URL;group=	reached
+appearance-sidebar-top-navigation-bar	settings_top_navigation	reached
+appearance-sidebar-calendar	nav_calendar	reached
+appearance-sidebar-watch-party	nav_watch_party	reached
+appearance-sidebar-live-tv	nav_live_tv	reached
+appearance-sidebar-press-back-twice-to-exit	tvos_settings_double_back_to_exit	reached
+appearance-nuvio-android-tv-styling-nuvio-icon-sidebar	settings_nuvio_rail	reached
+appearance-nuvio-android-tv-styling-continue-watching-perish-animation	appearance_cw_perish_animation	reached
+appearance-nuvio-android-tv-styling-nuvio-branding	tvos_settings_nuvio_branding	reached
+appearance-nuvio-android-tv-styling-app-icon	tvos_settings_app_icon	reached
+appearance-app-background-amoled-mode	appearance_amoled_mode	reached
+appearance-app-background-amoled-surfaces	appearance_amoled_surfaces_mode	reached
