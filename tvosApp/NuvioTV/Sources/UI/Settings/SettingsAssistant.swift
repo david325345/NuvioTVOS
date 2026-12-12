@@ -1,0 +1,429 @@
+import Foundation
+import SwiftUI
+
+// MARK: - Configuration
+
+/// Settings → Integrations → Settings Assistant: the AI that answers a question asked in
+/// the Settings search, with the viewer's own key. It uses Surprise Me's providers and
+/// models, and their keys: one key per provider, shared with Surprise Me (and AI
+/// Subtitles' key when none is saved there).
+enum SettingsAssistantSettings {
+    /// The provider chosen, without reading its key.
+    static func provider(defaults: UserDefaults = ProfileSettings.current) -> SurpriseMeAIProvider {
+        SurpriseMeAIProvider(rawValue: defaults.string(forKey: SettingsKey.settingsAssistantProvider) ?? "") ?? .off
+    }
+
+    static func configuration(defaults: UserDefaults = ProfileSettings.current) -> SurpriseMeAIConfiguration {
+        let provider = Self.provider(defaults: defaults)
+        return SurpriseMeAIConfiguration(
+            provider: provider,
+            apiKey: SurpriseMeAIKeyStore.apiKey(for: provider),
+            model: SurpriseMeAIConfiguration.normalizedModel(defaults.string(forKey: SettingsKey.settingsAssistantModel), for: provider)
+        )
+    }
+}
+
+// MARK: - Guides
+
+/// A short how-to the assistant is given with a question: what the settings can't
+/// tell, such as the steps on an add-on's website. Downloaded from the guides
+/// repository (`index.json` and one Markdown file each).
+struct SettingsAssistantGuide: Codable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let keywords: [String]
+    let text: String
+}
+
+struct SettingsAssistantGuideIndex: Decodable, Sendable {
+    struct Entry: Decodable, Sendable {
+        let id: String
+        let title: String
+        let file: String
+        let keywords: [String]?
+    }
+
+    let version: Int
+    let guides: [Entry]
+}
+
+/// The guides, downloaded once a day and kept in Caches. Without a connection the
+/// last ones downloaded are used; without any, the assistant answers from the settings.
+actor SettingsAssistantGuideStore {
+    static let shared = SettingsAssistantGuideStore()
+
+    /// The guides' branch in the repository, as raw files.
+    static let baseURL = URL(string: "https://raw.githubusercontent.com/david325345/NuvioTVOS/assistant-guides/guides/")!
+    static let maxAge: TimeInterval = 24 * 60 * 60
+
+    struct Cache: Codable, Sendable {
+        let fetchedAt: Date
+        let guides: [SettingsAssistantGuide]
+    }
+
+    private let session: URLSession
+    private let cacheURL: URL?
+    private var cache: Cache?
+    private var loaded = false
+
+    init(session: URLSession = .shared, cacheURL: URL? = SettingsAssistantGuideStore.defaultCacheURL) {
+        self.session = session
+        self.cacheURL = cacheURL
+    }
+
+    static var defaultCacheURL: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("SettingsAssistantGuides.json")
+    }
+
+    /// The guides kept, without downloading.
+    func cached() -> Cache? {
+        loadIfNeeded()
+        return cache
+    }
+
+    /// The guides: downloaded again when older than a day, or when `force`.
+    func guides(force: Bool = false) async throws -> [SettingsAssistantGuide] {
+        loadIfNeeded()
+        if !force, let cache, Date().timeIntervalSince(cache.fetchedAt) < Self.maxAge {
+            return cache.guides
+        }
+        do {
+            let guides = try await download()
+            let fresh = Cache(fetchedAt: Date(), guides: guides)
+            cache = fresh
+            save(fresh)
+            return guides
+        } catch {
+            if let cache { return cache.guides }
+            throw error
+        }
+    }
+
+    private func download() async throws -> [SettingsAssistantGuide] {
+        let indexData = try await fetch(Self.baseURL.appendingPathComponent("index.json"))
+        let index = try JSONDecoder().decode(SettingsAssistantGuideIndex.self, from: indexData)
+        var guides: [SettingsAssistantGuide] = []
+        for entry in index.guides {
+            // A file name only: the guides stay in their folder.
+            guard !entry.file.contains("/"), !entry.file.contains(".."),
+                  let data = try? await fetch(Self.baseURL.appendingPathComponent(entry.file)),
+                  let text = String(data: data, encoding: .utf8) else { continue }
+            guides.append(SettingsAssistantGuide(id: entry.id, title: entry.title, keywords: entry.keywords ?? [], text: text))
+        }
+        return guides
+    }
+
+    private func fetch(_ url: URL) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        return data
+    }
+
+    private func loadIfNeeded() {
+        guard !loaded else { return }
+        loaded = true
+        guard let cacheURL, let data = try? Data(contentsOf: cacheURL) else { return }
+        cache = try? JSONDecoder().decode(Cache.self, from: data)
+    }
+
+    private func save(_ cache: Cache) {
+        guard let cacheURL, let data = try? JSONEncoder().encode(cache) else { return }
+        try? data.write(to: cacheURL, options: .atomic)
+    }
+}
+
+// MARK: - Asking
+
+/// The answer: a few sentences or steps, and the settings it points to.
+struct SettingsAssistantAnswer: Equatable {
+    let question: String
+    let text: String
+    let entries: [SettingsSearchEntry]
+}
+
+enum SettingsAssistantError: Error, Equatable {
+    case rejectedKey
+    case limitReached
+    case http(Int)
+    case unreachable
+    case unreadable
+
+    var message: String {
+        switch self {
+        case .rejectedKey:
+            return L10n.string("settings_assistant_error_key", fallback: "The AI provider rejected the key. Check it in Settings › Integrations › Settings Assistant.")
+        case .limitReached:
+            return L10n.string("settings_assistant_error_limit", fallback: "The AI provider's limit is reached. Try again later, or choose another model.")
+        case .http(let status):
+            return L10n.format("settings_assistant_error_http", fallback: "The AI provider didn't answer (HTTP %@).", "\(status)")
+        case .unreachable:
+            return L10n.string("settings_assistant_error_unreachable", fallback: "Couldn't reach the AI provider. Check the connection and try again.")
+        case .unreadable:
+            return L10n.string("settings_assistant_error_unreadable", fallback: "The AI's answer couldn't be read. Try again.")
+        }
+    }
+}
+
+enum SettingsAssistantPrompt {
+    /// How many settings an answer may point to.
+    static let maxSettings = 6
+    /// The guides sent with a question, in characters: all of them while they fit,
+    /// otherwise the ones whose keywords the question has first.
+    static let guideBudget = 48_000
+
+    /// The guides for a question, within the budget.
+    static func guides(_ guides: [SettingsAssistantGuide], for question: String, budget: Int = guideBudget) -> [SettingsAssistantGuide] {
+        let total = guides.reduce(0) { sum, guide in sum + guide.text.count }
+        if total <= budget { return guides }
+
+        struct Ranked {
+            let hits: Int
+            let order: Int
+            let guide: SettingsAssistantGuide
+        }
+        let words = folded(question)
+        var ranked: [Ranked] = []
+        for (order, guide) in guides.enumerated() {
+            let hits = guide.keywords.filter { keyword in words.contains(folded(keyword)) }.count
+            if hits > 0 { ranked.append(Ranked(hits: hits, order: order, guide: guide)) }
+        }
+        ranked.sort { lhs, rhs in
+            lhs.hits != rhs.hits ? lhs.hits > rhs.hits : lhs.order < rhs.order
+        }
+        var chosen: [SettingsAssistantGuide] = []
+        var used = 0
+        for item in ranked where used + item.guide.text.count <= budget {
+            chosen.append(item.guide)
+            used += item.guide.text.count
+        }
+        return chosen
+    }
+
+    /// The settings as the prompt numbers them: path › title — what it does.
+    static func settingsList(_ entries: [SettingsSearchEntry], index: SettingsSearchIndex) -> String {
+        entries.enumerated().map { number, entry in
+            var line = "\(number + 1). " + (index.path(of: entry) + [entry.localizedTitle]).joined(separator: " › ")
+            if let subtitle = entry.localizedSubtitle, !subtitle.isEmpty {
+                line += " — " + subtitle.replacingOccurrences(of: "\n", with: " ")
+            }
+            return line
+        }.joined(separator: "\n")
+    }
+
+    static func prompt(question: String, settings: String, guides: [SettingsAssistantGuide], language: String) -> String {
+        let guideText = guides.isEmpty
+            ? "(none)"
+            : guides.map { "=== \($0.title) ===\n\($0.text)" }.joined(separator: "\n\n")
+        return """
+        You are the help assistant in the Settings of Nuvio, a movie and series app on Apple TV. \
+        Answer the viewer's question about setting Nuvio up, in \(language).
+
+        Use only the guides and the numbered list of settings below. When they don't cover the \
+        question, say so in one sentence and point to the closest settings. Name settings exactly \
+        as the list does, with their path (Settings › …). Steps outside the app (a website, an \
+        add-on, a provider) come from the guides only; never make up a website, a menu or a setting.
+
+        Keep it short: a sentence or two, then at most 8 short numbered steps, 150 words at most. \
+        Plain text with line breaks; no Markdown headings, tables or bold.
+
+        Guides:
+        \(guideText)
+
+        Settings (number. path › setting — what it does):
+        \(settings)
+
+        Question: \(question)
+
+        Answer with JSON only: {"answer":"…","settings":[12,40]}. "settings" holds up to \
+        \(maxSettings) numbers from the list, most useful first: the settings the answer names \
+        or the viewer should open next. Only numbers from the list.
+        """
+    }
+
+    private struct Reply: Decodable {
+        let answer: String?
+        let settings: [Int]?
+    }
+
+    /// Reads the AI's reply: its text, and the settings it chose from the list.
+    /// Numbers outside the list and repeats are dropped.
+    static func parse(_ text: String, entries: [SettingsSearchEntry]) -> (text: String, entries: [SettingsSearchEntry])? {
+        guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end,
+              let reply = try? JSONDecoder().decode(Reply.self, from: Data(text[start...end].utf8)) else { return nil }
+        let answer = (reply.answer ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var seen = Set<Int>()
+        let chosen = (reply.settings ?? []).compactMap { number -> SettingsSearchEntry? in
+            let index = number - 1
+            guard entries.indices.contains(index), seen.insert(index).inserted else { return nil }
+            return entries[index]
+        }
+        guard !answer.isEmpty || !chosen.isEmpty else { return nil }
+        return (answer, Array(chosen.prefix(maxSettings)))
+    }
+
+    /// Lowercased, without diacritics, for matching keywords.
+    static func folded(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased()
+    }
+
+    static func request(for prompt: String, configuration: SurpriseMeAIConfiguration) -> URLRequest? {
+        let url: URL?
+        var body: [String: Any]
+        switch configuration.provider {
+        case .off:
+            return nil
+        case .gemini:
+            url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(configuration.model):generateContent")
+            body = [
+                "contents": [["parts": [["text": prompt]]]],
+                "generationConfig": ["responseMimeType": "application/json", "temperature": 0.2],
+            ]
+        case .deepSeek, .openRouter:
+            url = URL(string: configuration.provider == .deepSeek
+                      ? "https://api.deepseek.com/chat/completions"
+                      : "https://openrouter.ai/api/v1/chat/completions")
+            body = [
+                "model": configuration.model,
+                "messages": [["role": "user", "content": prompt]],
+                "temperature": 0.2,
+                "response_format": ["type": "json_object"],
+            ]
+        }
+        guard let url, let data = try? JSONSerialization.data(withJSONObject: body) else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 45
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if configuration.provider == .gemini {
+            request.setValue(configuration.apiKey, forHTTPHeaderField: "x-goog-api-key")
+        } else {
+            request.setValue("Bearer \(configuration.apiKey)", forHTTPHeaderField: "Authorization")
+        }
+        request.httpBody = data
+        return request
+    }
+}
+
+/// The assistant's state in the Settings search. It outlives the search's views, so
+/// Back from a setting it pointed to finds the answer still there.
+@MainActor
+final class SettingsAssistant: ObservableObject {
+    static let shared = SettingsAssistant()
+
+    enum State: Equatable {
+        case idle
+        case asking(String)
+        case answered(SettingsAssistantAnswer)
+        case failed(question: String, message: String)
+    }
+
+    @Published private(set) var state: State = .idle
+    /// The focus of the setting last opened from the answer, for Back.
+    var lastOpenedFocusID: String?
+
+    private var task: Task<Void, Never>?
+    private let guideStore: SettingsAssistantGuideStore
+
+    init(guideStore: SettingsAssistantGuideStore = .shared) {
+        self.guideStore = guideStore
+    }
+
+    /// The question the state is about, if any.
+    var question: String? {
+        switch state {
+        case .idle: return nil
+        case .asking(let question): return question
+        case .answered(let answer): return answer.question
+        case .failed(let question, _): return question
+        }
+    }
+
+    var isAvailable: Bool { SettingsAssistantSettings.configuration().isUsable }
+
+    /// The search's text changed: an answer to another question goes away.
+    func queryChanged(_ query: String) {
+        guard let question, Self.normalized(question) != Self.normalized(query) else { return }
+        task?.cancel()
+        task = nil
+        lastOpenedFocusID = nil
+        state = .idle
+    }
+
+    func ask(_ rawQuestion: String) {
+        let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        let configuration = SettingsAssistantSettings.configuration()
+        guard !question.isEmpty, configuration.isUsable else { return }
+        task?.cancel()
+        lastOpenedFocusID = nil
+        state = .asking(question)
+        let language = Locale(identifier: "en").localizedString(forIdentifier: AppLocaleManager.shared.locale.identifier) ?? "English"
+        let index = SettingsSearchIndex.shared
+        let guideStore = guideStore
+        task = Task { [weak self] in
+            let guides = (try? await guideStore.guides()) ?? []
+            let result = await Self.answer(
+                question: question,
+                index: index,
+                guides: guides,
+                language: language,
+                configuration: configuration
+            )
+            guard !Task.isCancelled, let self, self.question == question else { return }
+            switch result {
+            case .success(let answer): self.state = .answered(answer)
+            case .failure(let error): self.state = .failed(question: question, message: error.message)
+            }
+        }
+    }
+
+    static func answer(
+        question: String,
+        index: SettingsSearchIndex,
+        guides: [SettingsAssistantGuide],
+        language: String,
+        configuration: SurpriseMeAIConfiguration,
+        session: URLSession = .shared
+    ) async -> Result<SettingsAssistantAnswer, SettingsAssistantError> {
+        let entries = index.entries
+        let prompt = SettingsAssistantPrompt.prompt(
+            question: question,
+            settings: SettingsAssistantPrompt.settingsList(entries, index: index),
+            guides: SettingsAssistantPrompt.guides(guides, for: question),
+            language: language
+        )
+        guard let request = SettingsAssistantPrompt.request(for: prompt, configuration: configuration) else {
+            return .failure(.unreadable)
+        }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            return .failure(.unreachable)
+        }
+        guard let http = response as? HTTPURLResponse else { return .failure(.unreachable) }
+        switch http.statusCode {
+        case 200...299: break
+        case 400 where configuration.provider == .gemini && String(decoding: data, as: UTF8.self).contains("API_KEY"):
+            return .failure(.rejectedKey)
+        case 401, 403: return .failure(.rejectedKey)
+        case 402, 429: return .failure(.limitReached)
+        default: return .failure(.http(http.statusCode))
+        }
+        guard let text = SurpriseMeAI.responseText(from: data, provider: configuration.provider),
+              let parsed = SettingsAssistantPrompt.parse(text, entries: entries) else {
+            return .failure(.unreadable)
+        }
+        return .success(SettingsAssistantAnswer(question: question, text: parsed.text, entries: parsed.entries))
+    }
+
+    private static func normalized(_ text: String) -> String {
+        SettingsAssistantPrompt.folded(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}
