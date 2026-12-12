@@ -25,13 +25,17 @@ AIOStreams puts many stream add-ons (Torrentio, Comet, MediaFusion, debrid store
 To change the configuration later, open the AIOStreams window on the Apple TV again, open the configuration page and sign in with the UUID and password.
 
 ### Settings in the AIOStreams window
+- **Start AIOStreams**: starts it (shown while it isn't running). The first start downloads and unpacks AIOStreams; it then runs until Nuvio is closed.
 - **Start with Nuvio**: runs AIOStreams whenever Nuvio runs. Otherwise select Start AIOStreams after each start of Nuvio.
-- **Use the AIOStreams Addon**: its streams and catalogs next to your add-ons, on this Apple TV only.
-- **Update AIOStreams**: installs the newest version while the current one keeps running; it takes over at the next start of Nuvio. **Use the previous version** goes back to the one before.
-- **Keep the configuration page address**: the address and QR code stay the same, so a bookmark on the computer keeps working. A fixed address for the Apple TV in the router keeps it that way.
+- **Use the AIOStreams Addon**: its streams and catalogs next to your add-ons, on this Apple TV only. Before a configuration is saved it reads "Save a configuration on the page and Nuvio adds the addon".
+- **Keep the configuration page address**: the address and QR code stay the same while the Apple TV keeps its network address, so a bookmark keeps working (a fixed address for the Apple TV in the router keeps it so). Off: a new address each time.
+- Version: **Check for updates** looks for a newer AIOStreams; **Update AIOStreams** installs it while the current one keeps running, and it takes over at the next start of Nuvio. **Use the previous version** goes back to the one before, from the next start.
+- **Source**: where AIOStreams is installed from: AIOStreams' official image (default), another image, or the address of a package (aio.tar.gz); from the next start. **Restore the default source** goes back to the official image.
 - **Save to Nuvio Account**: keeps these settings and the configuration with its password in this profile of the Nuvio account, so a reinstall or another Apple TV gets them back. Each Apple TV still runs its own AIOStreams.
-- **Anime searches** (with the AniList integration): which kind of ID Nuvio sends AIOStreams for an anime.
-- **Node.js memory limit**, **Detailed AIOStreams log** and **Test Node.js only** are for troubleshooting.
+- **Anime searches** (with the AniList integration): which ids Nuvio sends AIOStreams for an anime (the AniList id, the IMDb/Kitsu id, or both).
+- **Node.js memory limit** (By Apple TV, or a fixed 1024, 768 or 512 MB): how far AIOStreams' memory may grow before Node.js frees it, from the next start. tvOS closes Nuvio when Nuvio and AIOStreams together pass its limit. By Apple TV uses half of what tvOS still allows Nuvio when AIOStreams starts (384–1024 MB).
+- **Detailed AIOStreams log**: every request in the log, not only warnings and errors (from the next start). The window also shows the status, start times, memory and the log.
+- **Test Node.js only**: runs a short Node.js test without AIOStreams (memory, WebAssembly, files, network). Close and reopen Nuvio afterwards to start AIOStreams.
 
 ### Templates (for example Tamtaro's)
 On the configuration page: **Save & Install** › **Import Template**, paste the template's link (Tamtaro's: `https://git.tamtaro.de/complete.json`), follow its steps (sources, keys, languages) and save. A full template replaces the whole configuration; a partial one changes only its part (filters, formatter).
