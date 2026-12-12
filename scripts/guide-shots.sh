@@ -28,11 +28,15 @@ xcrun simctl boot "$udid" 2>/dev/null || true
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl ui "$udid" appearance dark 2>/dev/null || true
 xcrun simctl install "$udid" "$app"
+# What became of each jump (GuideShot.report): reached, stand-in, not shown…
+outcome_file="$(xcrun simctl get_app_container "$udid" "$bundle" data 2>/dev/null || echo /nonexistent)/Library/Caches/guide-shot.txt"
+echo "Outcomes: $outcome_file"
 count=0
 while IFS=$'\t' read -r name target wait || [ -n "${name:-}" ]; do
   [[ -z "${name:-}" || "$name" == \#* ]] && continue
   echo "· $name ($target)"
   xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
+  rm -f "$outcome_file"
   sleep 1
   # One that fails doesn't stop the rest.
   if ! xcrun simctl launch "$udid" "$bundle" -NuvioGuideShot "$target" >/dev/null; then
@@ -46,6 +50,7 @@ while IFS=$'\t' read -r name target wait || [ -n "${name:-}" ]; do
   else
     echo "::warning::$name: no picture."
   fi
+  printf '%s\t%s\t%s\n' "$name" "$target" "$(cat "$outcome_file" 2>/dev/null || echo -)" >> "$out/outcomes.tsv"
   count=$((count + 1))
   if (( count % 40 == 0 )); then publish; fi
 done < "$list"

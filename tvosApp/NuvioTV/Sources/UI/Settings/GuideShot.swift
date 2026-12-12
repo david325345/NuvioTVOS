@@ -16,6 +16,15 @@ enum GuideShot {
 
     static var isActive: Bool { target != nil }
 
+    /// What became of the jump (reached, stand-in, not shown…), for the list of pictures:
+    /// `scripts/guide-shots.sh` reads it from Caches after each picture.
+    static func report(_ outcome: String) {
+        guard isActive else { return }
+        let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("guide-shot.txt")
+        try? outcome.write(to: file, atomically: true, encoding: .utf8)
+    }
+
     /// The frame around the setting in the pictures (Nuvio's own highlight is white).
     static let frameColor = Color(red: 1, green: 0.8, blue: 0)
 

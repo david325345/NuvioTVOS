@@ -469,6 +469,7 @@ final class SettingsSearchNavigator: ObservableObject {
     /// A page the target is on can't be opened (its account isn't connected).
     func pageUnavailable(_ page: SettingsSearchPage) {
         guard target != nil else { return }
+        GuideShot.report("page unavailable")
         fallbackTask?.cancel()
         target = nil
         let name = SettingsSearchIndex.shared.pageInfo(page)?.localizedTitle ?? ""
@@ -520,6 +521,7 @@ final class SettingsSearchNavigator: ObservableObject {
         target = nil
         standIn = nil
         land()
+        GuideShot.report("reached")
         highlighted = row
         highlightTask?.cancel()
         highlightTask = Task { [weak self] in
@@ -533,6 +535,7 @@ final class SettingsSearchNavigator: ObservableObject {
     /// The target row never showed: its group's first shown row takes the focus.
     private func fallBack() {
         guard let target else { return }
+        GuideShot.report(target.entry.editor != nil ? "in an editor" : "not shown")
         let index = SettingsSearchIndex.shared
         let inGroup = index.entries.filter {
             $0.kind != .group && $0.category == target.entry.category && $0.pages == target.pages
@@ -604,6 +607,11 @@ final class SettingsSearchNavigator: ObservableObject {
         guard standIn == row else { return }
         standIn = nil
         land()
+        // Pictures for the guides: no frame on a row that isn't the one.
+        if GuideShot.isActive {
+            GuideShot.report("stand-in")
+            return
+        }
         highlighted = row
         highlightTask?.cancel()
         highlightTask = Task { [weak self] in
