@@ -238,3 +238,43 @@ subtitle-style-custom-fonts-add-fonts-from-a-link	subtitle_custom_fonts_link	rea
 integrations-surprise-me-tab-show-surprise-me	surprise_me_show_tab	reached
 integrations-surprise-me-where-suggestions-come-from-suggest	surprise_me_content	reached
 integrations-surprise-me-where-suggestions-come-from-learn-from-connected-trackers	surprise_me_use_trackers	reached
+integrations-surprise-me-where-suggestions-come-from-find-titles-on-tmdb	surprise_me_use_tmdb	reached
+integrations-surprise-me-ai-optional-ai-provider	surprise_me_ai_provider;group=surprise_me_group_ai	reached
+integrations-surprise-me-ai-optional-model	surprise_me_ai_model;group=surprise_me_group_ai	stand-in
+integrations-surprise-me-for-you-rows-movies-for-you	ai_catalog_movies_toggle	reached
+integrations-surprise-me-for-you-rows-series-for-you	ai_catalog_series_toggle	reached
+integrations-surprise-me-for-you-rows-anime-movies-for-you	ai_catalog_anime_movies_toggle	reached
+integrations-surprise-me-for-you-rows-anime-series-for-you	ai_catalog_anime_series_toggle	reached
+integrations-surprise-me-for-you-rows-refresh-now	ai_catalog_refresh	stand-in
+integrations-settings-assistant-ai-ai-provider	surprise_me_ai_provider;group=settings_assistant_group_ai	reached
+integrations-settings-assistant-ai-model	surprise_me_ai_model;group=settings_assistant_group_ai	stand-in
+integrations-settings-assistant-guides-update-guides	settings_assistant_update_guides	reached
+integrations-ai-subtitle-translation-ai-provider-provider	settings_ai_subtitles_provider	reached
+integrations-ai-subtitle-translation-ai-provider-gemini-model	settings_ai_subtitles_gemini_model	reached
+integrations-ai-subtitle-translation-ai-provider-openrouter-model	settings_ai_subtitles_openrouter_model	stand-in
+integrations-ai-subtitle-translation-ai-provider-enable-ai-translation	settings_ai_subtitles_enable	reached
+integrations-ai-subtitle-translation-translation-translate-to	settings_ai_subtitles_translate_to	not shown
+integrations-ai-subtitle-translation-translation-auto-select-mode	settings_ai_subtitles_auto_select	not shown
+integrations-ai-subtitle-translation-translation-strip-hearing-impaired-annotations	settings_ai_subtitles_strip_annotations	not shown
+integrations-connect-with-trakt	tvos_settings_connect_with_trakt	reached
+integrations-trakt-settings	tvos_settings_trakt_settings_title	stand-in
+integrations-trakt-watch-stats-sync-now	tvos_settings_sync_now;group=tvos_settings_watch_stats;page=trakt	page unavailable
+integrations-trakt-trakt-features-scrobble-playback	tvos_settings_trakt_scrobble;group=tvos_settings_trakt_features	page unavailable
+integrations-trakt-trakt-features-library-source	trakt_library_source_dialog_title;group=tvos_settings_trakt_features	page unavailable
+integrations-trakt-trakt-features-watch-progress	trakt_watch_progress_dialog_title;group=tvos_settings_trakt_features	page unavailable
+integrations-trakt-trakt-features-comments	trakt_comments_dialog_title	page unavailable
+integrations-trakt-trakt-features-more-like-this	tmdb_more_like_this_title	page unavailable
+integrations-trakt-account-login-disconnect	debrid_disconnect;group=account_login;page=trakt	page unavailable
+integrations-continue-watching-window	trakt_continue_watching_window	stand-in
+integrations-simkl-account	tvos_settings_simkl_account_title	stand-in
+integrations-mdblist-account	=MDBList%20Account	stand-in
+integrations-mdblist-watch-stats-sync-now	tvos_settings_sync_now;group=tvos_settings_watch_stats;page=mdbListAccount	page unavailable
+integrations-mdblist-mdblist-features-scrobble-playback	tvos_settings_mdblist_scrobble;group=tvos_settings_mdblist_features	page unavailable
+integrations-mdblist-mdblist-features-library-source	trakt_library_source_dialog_title;group=tvos_settings_mdblist_features	page unavailable
+integrations-mdblist-mdblist-features-watch-progress	trakt_watch_progress_dialog_title;group=tvos_settings_mdblist_features	page unavailable
+integrations-mdblist-account-login-disconnect	debrid_disconnect;group=account_login;page=mdbListAccount	page unavailable
+integrations-simkl-watch-stats-sync-now	tvos_settings_sync_now;group=tvos_settings_watch_stats;page=simkl	page unavailable
+integrations-simkl-simkl-features-scrobble-playback	tvos_settings_simkl_scrobble;group=tvos_settings_simkl_features	page unavailable
+integrations-simkl-simkl-features-library-source	trakt_library_source_dialog_title;group=tvos_settings_simkl_features	page unavailable
+integrations-simkl-simkl-features-watch-progress	trakt_watch_progress_dialog_title;group=tvos_settings_simkl_features	page unavailable
+integrations-simkl-simkl-features-more-like-this	settings_tmdb_module_more_like_this;group=tvos_settings_simkl_features	page unavailable
