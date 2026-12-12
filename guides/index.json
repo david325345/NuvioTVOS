@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "guides": [
     {
       "id": "aiostreams",
@@ -36,7 +36,12 @@
         "load on",
         "2.39",
         "proxy auth",
-        "always use my servers"
+        "always use my servers",
+        "nuvio plugins",
+        "use plugins",
+        "through aiostreams",
+        "plugin card",
+        "usenet direct"
       ]
     },
     {
@@ -175,7 +180,13 @@
         "set up from a computer",
         "z počítače",
         "z pocitace",
-        "usenet direct"
+        "usenet direct",
+        "use plugins",
+        "master switch",
+        "hlavní přepínač",
+        "hlavni prepinac",
+        "cs3:",
+        "streamplay"
       ]
     },
     {
@@ -205,7 +216,11 @@
         "umela inteligence",
         "artificial intelligence",
         "llm",
-        "chatgpt"
+        "chatgpt",
+        "gemini free",
+        "zdarma",
+        "search with ai",
+        "hledat s ai"
       ]
     },
     {
@@ -242,7 +257,10 @@
         "read-only",
         "jen pro čtení",
         "jen pro cteni",
-        "save to nuvio account"
+        "save to nuvio account",
+        "add profile",
+        "přidat profil",
+        "pridat profil"
       ]
     },
     {
@@ -340,7 +358,12 @@
         "go to details",
         "long press",
         "podržet",
-        "podrzet"
+        "podrzet",
+        "card menu",
+        "hold select",
+        "refresh catalog",
+        "rename row",
+        "watched times"
       ]
     },
     {
@@ -686,7 +709,13 @@
         "cloud library",
         "torrentio",
         "seeds",
-        "peers"
+        "peers",
+        "instant",
+        "cached",
+        "resolve playable links",
+        "tb",
+        "rd",
+        "pm"
       ]
     },
     {
@@ -759,7 +788,11 @@
         "licenc",
         "logs",
         "logu",
-        "protokol"
+        "protokol",
+        "skip this version",
+        "new version",
+        "nová verze",
+        "nova verze"
       ]
     },
     {
@@ -938,7 +971,19 @@
         "chapters",
         "kapitol",
         "export diagnostics",
-        "peek"
+        "peek",
+        "insight",
+        "scene",
+        "song",
+        "píseň",
+        "pisen",
+        "actor",
+        "herec",
+        "picture in picture",
+        "pip",
+        "post-play",
+        "recommended for you",
+        "up next"
       ]
     },
     {

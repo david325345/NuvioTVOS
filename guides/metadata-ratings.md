@@ -10,6 +10,15 @@ TMDB Setup:
 - Modules (which TMDB data is used): [Home Screen Enrichment](setting:settings_tmdb_module_home_enrichment) (off; translations and artwork on Home catalogs too), [Trailers](setting:settings_tmdb_module_trailers), [Artwork](setting:settings_tmdb_module_artwork), [Basic Info](setting:settings_tmdb_module_basic_info) (description, genres, rating), [Details](setting:settings_tmdb_module_details) (runtime, status, country, language), [Credits](setting:settings_tmdb_module_credits), [Productions](setting:settings_tmdb_module_production_companies), [Networks](setting:settings_tmdb_module_networks), [Episodes](setting:settings_tmdb_module_episodes) (titles, overviews, thumbnails), [Season Posters](setting:settings_tmdb_module_season_posters), [More Like This](setting:settings_tmdb_module_more_like_this;group=settings_tmdb_section_modules), [Collections](setting:settings_tmdb_module_collections) (movie collections in release order). All on except Home Screen Enrichment.
 TMDB is also needed for the Calendar's Today row, Surprise Me's TMDB titles and the For You rows.
 
+### What TMDB is used for
+TMDB is optional, but many parts of Nuvio need it:
+- [Details](setting:settings_tmdb_module_details): translated titles and descriptions, logos and backdrops, cast with photos (and their pages), trailers, episode titles and pictures, season posters.
+- **On a title's page**: Collections (a film's franchise in release order), More Like This, and the Production and Network rows to browse a studio's or channel's titles.
+- **Calendar** (all of it, and Home's Today row), **collection templates** (Streaming Services, Studios & Franchises, genres), [Surprise Me](setting:nav_surprise_me)'s TMDB titles and the **For You** rows.
+- **Ids**: a `tmdb:` title from an add-on is turned into its IMDb id, so stream add-ons and Cinemeta know it.
+Without TMDB, Nuvio shows what Cinemeta and your add-ons give (English, names without photos).
+
+
 ## MDBList ratings and badges
 Where: Metadata Providers › MDBList Ratings & Badges (API Key).
 MDBList Setup:

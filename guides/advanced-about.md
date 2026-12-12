@@ -17,6 +17,7 @@ Where: Settings › Advanced.
 Where: Settings › About.
 - **App Version**, **Latest Version**: the installed version and the newest release.
 - [Check for Updates](setting:release_update_check_toggle): looks on GitHub for a newer NuvioTV release. [Check Now](setting:release_update_check_now) checks right away; [Release Details](setting:release_update_details) shows the release notes and a QR code to download it.
+- When a new version is out, Nuvio says so ("NuvioTV 1.x is available"): **View Release** shows a QR code to open the release page on your phone (download the tvOS build and install it with your sideloading tool), **Skip This Version** stops asking about that version, **Don't Show Again** stops asking. Nuvio doesn't update itself; the atvloadly section below can install it for you.
 - **Engine Core**, **Playback Stack**, **Catalog Protocol**: what Nuvio is built on.
 - Announcements: [Check for Announcements](setting:announcements_check_toggle) (notices from the maintainers), **Message Status**, [Read Message](setting:announcement_read_message).
 - Open Source: [Licenses & Attributions](setting:about_licenses_attributions), the open-source components and data providers.

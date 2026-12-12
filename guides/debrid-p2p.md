@@ -11,6 +11,14 @@ A debrid service (Real-Debrid, TorBox, Premiumize) downloads torrents on its ser
 - [Resolve playable links](setting:debrid_enable_title) (on): asks a connected service for a playable link when a result needs one; this may add the item to that service.
 - [Resolve with](setting:debrid_resolve_with) (with more than one account): which account resolves links.
 
+### How Nuvio uses your debrid account
+There are two ways debrid gets into your streams:
+- **Through an add-on or AIOStreams with your key** (Torrentio, Comet, MediaFusion configured with your debrid key): the add-on gives ready links itself; Nuvio's own debrid account isn't used for those.
+- **Through Nuvio's own account** (the accounts here): for torrent streams an add-on gives without debrid (just the torrent), Nuvio asks your debrid service which ones are already cached there. Cached ones show as instant with the service's mark ("1080p TB Instant", RD for Real-Debrid, PM for Premiumize); uncached ones are left out while [Resolve playable links](setting:debrid_enable_title) is on. When you play one, Nuvio adds it to your account and plays the direct link (for a season pack, the right episode's file).
+So with Nuvio's account you can use simple torrent add-ons without putting your key into each of them. AllDebrid and Debrid-Link work only through add-ons that take their key, not as Nuvio's own account.
+
+[Cloud library](setting:debrid_cloud_library) shows what's already in your TorBox or Premiumize account in Library › Cloud (see the library guide).
+
 ## P2P BitTorrent
 Plays raw torrents (Torrentio, TPB+ and similar add-ons without debrid) directly on the Apple TV, without a server or debrid.
 - [P2P Torrent Streaming](setting:tvos_settings_p2p_enabled_title): turns it on.
@@ -21,3 +29,6 @@ Plays raw torrents (Torrentio, TPB+ and similar add-ons without debrid) directly
 - **Torrent streams don't start**: without debrid, turn on P2P Torrent Streaming; a torrent with few seeds may be slow or never start.
 - **"Cached Only"** hides uncached torrents: see Playback › Source Filters & Sorting.
 - P2P shares pieces with other people while you watch; debrid doesn't.
+- **A debrid stream won't start**: the torrent isn't on the service's servers yet; pick an instant one, or wait while the service downloads it.
+- **The service rejects the key**: link the account again (Real-Debrid QR, TorBox browser link, Premiumize key).
+- **Streams of an add-on with its own debrid key behave differently**: those links come from the add-on, not from Nuvio's account; fix the key in the add-on's configuration.

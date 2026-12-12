@@ -12,6 +12,7 @@ Where: Settings › Account & Profiles. A Nuvio account syncs profiles, add-ons,
 - [Sync Now](setting:tvos_settings_icloud_sync_now) (with iCloud Settings Sync on): pushes and pulls the latest settings to and from iCloud right away. **Last iCloud Sync** shows when it last happened.
 
 ## Profiles
+The "Who's watching?" screen lists the account's profiles (the primary one marked PRIMARY); **Add Profile** creates one for another viewer (name, avatar, optionally a PIN). Each profile has its own settings, add-ons (unless it uses the primary profile's), library, progress and integrations.
 - [Switch Profile](setting:profile_change): change to another profile of the account.
 - [Profile name](setting:profile_name_placeholder): the name shown for this profile.
 - [Choose Avatar](setting:profile_choose_avatar): the profile picture shown across Nuvio.

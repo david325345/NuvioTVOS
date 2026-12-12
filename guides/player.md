@@ -18,6 +18,22 @@ The control bar has the timeline (with "Ends at" the time it ends), and buttons 
 - Live TV: **Previous Channel**, **Next Channel**, **Live Channels**, **Multiview** (see the Live TV guide).
 - Skip buttons for intros, recaps, credits and post-credits scenes when Nuvio knows them (Plex markers, IntroDB, the file's chapters; see the playback guide).
 
+## InSight (swipe down)
+With [Enable InSight](setting:tvos_settings_enable_insight) on (Settings › Playback › InSight Sections), a swipe down during playback opens the InSight panel instead of the controls. Its tabs (turn them off or reorder them in InSight Sections):
+- **Scene**: who and what is on screen now: the actors (choose one for their movies and series) and the song playing (**Open in Music**).
+- **Chapters**: the file's chapters, with the opening and ending marked; choose one to jump there.
+- **AutoSubSync**: **Sync Now** compares an add-on subtitle's timing with the subtitles inside the video (MKV) and switches to a synced copy; **Sync by Audio** listens to the speech and follows it (AetherEngine only). Shows what was heard, the delay found and the result.
+- **Info**: details about what's playing.
+- **Up Next**: the next episode, **Play Next Episode** or **Not Yet**.
+- **Watch Party**: the room, when you're in one.
+
+## Picture in Picture
+With the **Picture in Picture** button on (Settings › Playback › Player Buttons), the video keeps playing in a small window while you browse.
+
+## When it ends
+- A series: **Next Episode** with a countdown when **Auto-Play Next Episode** is on (Settings › Playback); "Not Yet" or Back cancels it ("Auto-Play cancelled").
+- A movie or a series' last episode: with **Post-Play Recommendations** on, "Recommended for You" / "Because you watched …" with a trailer preview, and **Play**, **Details**, **Select Stream Manually** or **Close**.
+
 ## The player's settings
 Tabs: **Titles**, **Subtitles**, **Audio**, **Speed**, **Picture**, **Gestures**, and **Options**.
 

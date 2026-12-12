@@ -45,6 +45,12 @@ CloudStream extensions (made for the CloudStream app on Android) also run on the
 2. [CloudStream Support](setting:cs3_settings_runtime): a one-time download of about 40 MB (the Java runtime and the engine that run CloudStream extensions). Its state reads Not downloaded, Downloading, Installing, Ready, or Ready · running with the memory used. **Remove** deletes it at the next start of Nuvio.
 3. Turn on an extension: Nuvio downloads it and converts it for Apple TV once for each version (up to a few minutes for big ones); Nuvio waits until it's done (**Cancel and Turn Off** stops it).
 4. The extension gives streams for any title, and its own catalogs, search and details.
+
+How a CloudStream extension finds a title:
+- **Its own titles** (from its catalogs or search, `cs3:` ids, marked with the extension's logo or first letter): opened and played the extension's way.
+- **Any other title** (from Cinemeta, TMDB…), as Nuvio on Android does: an extension built on TMDB (StreamPlay and similar) loads it by its TMDB id; any other extension is searched by the title's name (in the extension's language, the original one and TMDB's alternative titles), and the best match by name, year and type is used.
+- **Anime sites** (Animasu, AnimeIndo, Anoboy…) number their pages like AniList (one page per season or cour, episodes from 1): the episode is looked up by its AniList entry first (the offline tables), then by TMDB's names and numbering.
+- Its catalogs (the extension's main-page sections, and its search) are rows like an add-on's: order or hide them in Layout & Discovery › Home Catalogs. A section that takes over 30 s is skipped (a bot check can add up to 25 s).
 - An extension's own settings open from its row; after a change it loads again and uses them from its next search. A setting that is a web page can't be shown on Apple TV. Some extensions have no settings.
 - [CloudStream Log](setting:cs3_settings_log): what the extensions, the engine and its browser did (also at /cs3 of the setup page on a computer).
 
@@ -53,3 +59,6 @@ CloudStream extensions (made for the CloudStream app on Android) also run on the
 - **A plugin shows twice (directly and in AIOStreams)**: turn on Through AIOStreams for it and add the Nuvio plugins card in AIOStreams; the direct group goes away while AIOStreams runs.
 - **No plugin streams through AIOStreams**: check the Nuvio plugins card is in AIOStreams' Addons › Installed, the plugin is set Through AIOStreams, and its timeout in the card is long enough for slow plugins.
 - **A CloudStream extension won't turn on**: CloudStream Support must be Ready; the first conversion takes minutes; read the CloudStream Log.
+- **A CloudStream extension finds the wrong title or nothing**: for titles that aren't its own it searches by name; open the title from the extension's own catalog or search instead.
+- **CloudStream rows are empty or slow**: a section that needs more than 30 s (or a bot check) is skipped; some sites block requests from some countries.
+- **Plugins through AIOStreams don't show at all**: check all three switches: Use Plugins (Nuvio), Through AIOStreams (the plugin), the Nuvio plugins card (AIOStreams). CloudStream extensions don't go through AIOStreams; they always show directly.

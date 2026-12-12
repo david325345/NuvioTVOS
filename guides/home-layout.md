@@ -29,6 +29,9 @@ Selecting a Continue Watching card resumes it. Hold Select on the card for more:
 - [Blur Next Up Artwork](setting:settings_continue_watching_blur_next_up_title) (off): blurs thumbnails of episodes not started yet.
 Which service fills Continue Watching (Nuvio Sync, Trakt, Simkl, MDBList, WeTrakr) is chosen in Settings › Integrations › Continue Watching & Scrobbling (see the trackers guide).
 
+## Cards on Home
+Hold Select on a catalog card (not Continue Watching) for: **Go to details**, **Mark as watched** / **Mark as unwatched**, **Add to library** (or **Remove**), **Refresh Catalog** (reload that row now), and for anime [Find on AniList](setting:settings_anilist_find_in_menu), [Find on MyAnimeList](setting:settings_mal_find_in_menu), [Find on Kitsu](setting:settings_kitsu_find_in_menu). A card can show **Watched** or "Watched 3 times", and **Shuffle On** on a series playing in shuffle.
+
 ## Calendar
 - [Today Row](setting:settings_calendar_today_row) (on): a Home row with the episodes, anime and movies that come out today for the titles you follow in the calendar. Uses TMDB (needs TMDB turned on with a key). The calendar itself is in the calendar guide.
 
@@ -56,6 +59,7 @@ Which service fills Continue Watching (Nuvio Sync, Trakt, Simkl, MDBList, WeTrak
 ## Home Catalogs
 Where: Settings › Layout & Discovery › Home Catalogs (Manage). Every catalog row from your add-ons and integrations.
 - Each catalog can be moved, hidden or renamed in the list.
+- A Plex collection pinned to Home can get its own title: [Rename Row](setting:=Rename%20Row) ("Custom title on Home"); the arrow back restores Plex's name.
 - [Refresh All Catalogs](setting:settings_refresh_all_catalogs_now): reloads every catalog now.
 - [Auto-Refresh Catalogs](setting:settings_catalog_auto_refresh) (default 30 Minutes; choices Disabled, 15 Minutes, 30 Minutes, 1 Hour, Always): reloads catalogs after a while away when you come back to Home.
 - [Catalog Order](setting:tvos_settings_catalog_order_mode) (choices Custom Order, Addon Order): Addon Order follows each add-on's own order; Custom Order keeps your arrangement.

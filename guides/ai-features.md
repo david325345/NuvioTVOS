@@ -29,6 +29,12 @@ Where: Settings › Integrations › Surprise Me. A tab that suggests movies and
 ## Settings Assistant
 Where: Settings › Integrations › Settings Assistant. Answers a question typed in the Settings search ("how do I set up AIOStreams?") after you select Ask AI, from the list of Nuvio's settings and these guides, and lists the settings it names. [AI Provider](setting:surprise_me_ai_provider), the key (shared with Surprise Me for the same provider) and [Model](setting:surprise_me_ai_model); **Update Guides** downloads the guides again. The provider gets your question, the settings' names and descriptions (not their values) and the guides.
 
+Set it up (recommended: Gemini, free):
+1. Get a free Gemini key in Google AI Studio (aistudio.google.com › Get API key).
+2. In the Settings search, without AI set up, the first row is **Search with AI**: select it to go straight to Settings Assistant's [AI Provider](setting:surprise_me_ai_provider). Or open Settings › Integrations › Settings Assistant.
+3. [AI Provider](setting:surprise_me_ai_provider): Gemini, then enter the key (an iPhone near the Apple TV offers to type it) and keep the default [Model](setting:surprise_me_ai_model).
+4. Back in the search, type a question and select **Ask AI**: the answer and the settings it names appear above the results. Without AI the search still finds settings and the guides, by words.
+
 ## Problems
 - **"The AI provider rejected the key"**: the key is wrong, deleted, or for another provider. Enter it again.
 - **"The AI provider's limit is reached"**: wait (free tiers reset daily), or choose another model or provider.
