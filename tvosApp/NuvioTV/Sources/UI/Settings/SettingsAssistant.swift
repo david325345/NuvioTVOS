@@ -154,7 +154,7 @@ actor SettingsAssistantGuideStore {
             guard !entry.file.contains("/"), !entry.file.contains(".."),
                   let data = try? await fetch(Self.baseURL.appendingPathComponent(entry.file)),
                   let text = String(data: data, encoding: .utf8) else { continue }
-            guides.append(SettingsAssistantGuide(id: entry.id, title: entry.title, keywords: entry.keywords ?? [], text: text))
+            guides.append(SettingsAssistantGuide(id: entry.id, title: entry.title, keywords: entry.keywords ?? [], text: SettingsAssistantPrompt.unlinked(text)))
         }
         return guides
     }
@@ -268,7 +268,7 @@ enum SettingsAssistantPrompt {
     static func prompt(question: String, settings: String, guides: [SettingsAssistantGuide], language: String) -> String {
         let guideText = guides.isEmpty
             ? "(none)"
-            : guides.map { "=== \($0.title) ===\n\($0.text)" }.joined(separator: "\n\n")
+            : guides.map { "=== \($0.title) ===\n\(unlinked($0.text))" }.joined(separator: "\n\n")
         return """
         You are the help assistant in the Settings of Nuvio, a movie and series app on Apple TV. \
         Answer the viewer's question about setting Nuvio up, in \(language).
@@ -279,7 +279,8 @@ enum SettingsAssistantPrompt {
         add-on, a provider) come from the guides only; never make up a website, a menu or a setting.
 
         Keep it short: a sentence or two, then at most 8 short numbered steps, 150 words at most. \
-        Plain text with line breaks; no Markdown headings, tables or bold.
+        Plain text with line breaks; no Markdown headings, tables, bold or links: write a \
+        setting's name as it is, never in brackets.
 
         Guides:
         \(guideText)
@@ -305,7 +306,7 @@ enum SettingsAssistantPrompt {
     static func parse(_ text: String, entries: [SettingsSearchEntry]) -> (text: String, entries: [SettingsSearchEntry])? {
         guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end,
               let reply = try? JSONDecoder().decode(Reply.self, from: Data(text[start...end].utf8)) else { return nil }
-        let answer = (reply.answer ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let answer = unlinked(reply.answer ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         var seen = Set<Int>()
         let chosen = (reply.settings ?? []).compactMap { number -> SettingsSearchEntry? in
             let index = number - 1
@@ -314,6 +315,16 @@ enum SettingsAssistantPrompt {
         }
         guard !answer.isEmpty || !chosen.isEmpty else { return nil }
         return (answer, Array(chosen.prefix(maxSettings)))
+    }
+
+    private static let settingLink = try! NSRegularExpression(pattern: #"\[([^\]\n]+)\]\((?:setting:)?[^)\s]*\)"#)
+
+    /// Text without the guides' links to settings (`[Name](setting:…)`) and bold marks: the
+    /// AI reads, and shows, just the names.
+    static func unlinked(_ text: String) -> String {
+        let range = NSRange(text.startIndex..., in: text)
+        return settingLink.stringByReplacingMatches(in: text, range: range, withTemplate: "$1")
+            .replacingOccurrences(of: "**", with: "")
     }
 
     /// Lowercased, without diacritics, for matching keywords.
