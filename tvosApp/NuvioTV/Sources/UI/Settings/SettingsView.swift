@@ -3429,7 +3429,7 @@ private struct SettingsGuideCard: View {
             .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
             .padding(.horizontal, 24)
             .padding(.vertical, 20)
-            .settingsItemGlass(shape: RoundedRectangle(cornerRadius: 26, style: .continuous), isProminent: false)
+            .settingsGlass(shape: RoundedRectangle(cornerRadius: 26, style: .continuous), isProminent: false)
             .overlay(
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
                     .strokeBorder(isFocused ? AppFocusOutline.color : Color.white.opacity(0.10), lineWidth: isFocused ? AppFocusOutline.width : 1)
