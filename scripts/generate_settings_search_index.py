@@ -66,6 +66,7 @@ PAGES = {
     ("IntegrationSettingsView", "showingMdbListOptions"): "mdbList",
     ("IntegrationSettingsView", "showingAISubtitleOptions"): "aiSubtitles",
     ("IntegrationSettingsView", "showingSurpriseMeOptions"): "surpriseMe",
+    ("IntegrationSettingsView", "showingSettingsAssistant"): "settingsAssistant",
     ("IntegrationSettingsView", "showingAddonsSettings"): "addons",
     ("IntegrationSettingsView", "showingPluginsSettings"): "plugins",
     ("PlaybackSettingsView", "showingPlayerButtonSettings"): "playerButtons",
