@@ -318,12 +318,14 @@ enum SettingsAssistantPrompt {
     }
 
     private static let settingLink = try! NSRegularExpression(pattern: #"\[([^\]\n]+)\]\((?:setting:)?[^)\s]*\)"#)
+    private static let picture = try! NSRegularExpression(pattern: #"(?m)^[ \t]*!\[([^\]\n]*)\]\([^)\s]+\)[ \t]*$"#)
 
     /// Text without the guides' links to settings (`[Name](setting:…)`) and bold marks: the
-    /// AI reads, and shows, just the names.
+    /// AI reads, and shows, just the names. A picture leaves its caption.
     static func unlinked(_ text: String) -> String {
-        let range = NSRange(text.startIndex..., in: text)
-        return settingLink.stringByReplacingMatches(in: text, range: range, withTemplate: "$1")
+        let pictures = picture.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "(Picture: $1)")
+        let range = NSRange(pictures.startIndex..., in: pictures)
+        return settingLink.stringByReplacingMatches(in: pictures, range: range, withTemplate: "$1")
             .replacingOccurrences(of: "**", with: "")
     }
 
