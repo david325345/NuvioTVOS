@@ -20,6 +20,19 @@ final class SettingsAssistantTests: XCTestCase {
         XCTAssertEqual(parsed.entries.map(\.id), [entries[1].id, entries[2].id])
     }
 
+    func testTheAIReadsAPictureAsItsCaption() {
+        let text = """
+        ## Steps
+        ![Settings › Integrations: the card under **Plugins**](images/a.jpg)
+        1. Open [Start AIOStreams](setting:tvos_settings_aiostreams_start_title).
+        """
+        XCTAssertEqual(SettingsAssistantPrompt.unlinked(text), """
+        ## Steps
+        (Picture: Settings › Integrations: the card under Plugins)
+        1. Open Start AIOStreams.
+        """)
+    }
+
     func testParseKeepsAtMostSixSettings() throws {
         let entries = Array(try index().entries.prefix(10))
         let reply = #"{"answer":"Many.","settings":[1,2,3,4,5,6,7,8]}"#

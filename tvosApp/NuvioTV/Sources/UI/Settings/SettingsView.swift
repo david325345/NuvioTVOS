@@ -3545,6 +3545,8 @@ private struct SettingsGuideReader: View {
 
     @State private var chapter: SettingsGuideChapter
     @FocusState private var focus: String?
+    /// A picture shown full screen.
+    @State private var fullPicture: SettingsGuideBlock?
 
     init(
         guide: SettingsGuide?,
@@ -3601,6 +3603,38 @@ private struct SettingsGuideReader: View {
         .padding(.leading, 80)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(red: 0.05, green: 0.06, blue: 0.08).ignoresSafeArea())
+        .disabled(fullPicture != nil)
+        .overlay {
+            if let block = fullPicture, case .image(let path) = block.kind {
+                fullPictureView(block, path: path)
+            }
+        }
+    }
+
+    /// A picture across the screen; Select or Back goes back to it in the chapter.
+    private func fullPictureView(_ block: SettingsGuideBlock, path: String) -> some View {
+        ZStack {
+            Color.black.opacity(0.96).ignoresSafeArea()
+            Button {
+                closeFullPicture()
+            } label: {
+                SettingsGuidePicture(path: path, caption: block.text, isFullScreen: true)
+                    .padding(48)
+            }
+            .buttonStyle(PosterCardButtonStyle())
+            .focusEffectDisabledIfAvailable()
+            .focused($focus, equals: "picture")
+            .onExitCommand { closeFullPicture() }
+        }
+        .onAppear {
+            DispatchQueue.main.async { focus = "picture" }
+        }
+    }
+
+    private func closeFullPicture() {
+        let id = fullPicture?.id
+        fullPicture = nil
+        if let id { DispatchQueue.main.async { focus = "block:\(id)" } }
     }
 
     private var chapterList: some View {
@@ -3671,27 +3705,52 @@ private struct SettingsGuideReader: View {
     private func blockView(_ block: SettingsGuideBlock) -> some View {
         let entries = settings(in: block)
         let blockFocus = "block:\(block.id)"
-        VStack(alignment: .leading, spacing: 12) {
-            blockContent(block)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.white.opacity(focus == blockFocus ? 0.08 : 0))
-                )
-                // Text with no setting to go to still takes the focus, so the remote scrolls through it.
-                .focusable(entries.isEmpty)
-                .focused($focus, equals: blockFocus)
-            if !entries.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14, alignment: .leading)], alignment: .leading, spacing: 14) {
-                    ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                        settingButton(entry, block: block, index: index)
+        if case .image(let path) = block.kind {
+            pictureButton(block, path: path)
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                blockContent(block)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color.white.opacity(focus == blockFocus ? 0.08 : 0))
+                    )
+                    // Text with no setting to go to still takes the focus, so the remote scrolls through it.
+                    .focusable(entries.isEmpty)
+                    .focused($focus, equals: blockFocus)
+                if !entries.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14, alignment: .leading)], alignment: .leading, spacing: 14) {
+                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                            settingButton(entry, block: block, index: index)
+                        }
                     }
+                    .padding(.leading, indent(of: block) + 14)
                 }
-                .padding(.leading, indent(of: block) + 14)
             }
         }
+    }
+
+    /// A picture in the chapter: Select shows it across the screen.
+    private func pictureButton(_ block: SettingsGuideBlock, path: String) -> some View {
+        let id = "block:\(block.id)"
+        let isFocused = focus == id
+        return Button {
+            fullPicture = block
+        } label: {
+            SettingsGuidePicture(path: path, caption: block.text, isFullScreen: false, isFocused: isFocused)
+                .frame(maxWidth: 980, alignment: .leading)
+                .padding(14)
+                .background(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(Color.white.opacity(isFocused ? 0.1 : 0))
+                )
+        }
+        .buttonStyle(PosterCardButtonStyle())
+        .focusEffectDisabledIfAvailable()
+        .focused($focus, equals: id)
+        .accessibilityLabel(block.text)
     }
 
     private func indent(of block: SettingsGuideBlock) -> CGFloat {
@@ -3784,6 +3843,9 @@ private struct SettingsGuideReader: View {
                 .foregroundColor(.white.opacity(0.86))
                 .padding(14)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
+        case .image:
+            // Shown by `pictureButton`.
+            EmptyView()
         }
     }
 
@@ -3794,6 +3856,76 @@ private struct SettingsGuideReader: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             proxy.scrollTo(block.id, anchor: .center)
             focus = settings(in: block).isEmpty ? "block:\(block.id)" : "link:\(block.id):0"
+        }
+    }
+}
+
+/// A guide's picture, downloaded when it shows (`SettingsGuidePictures`), with its caption.
+private struct SettingsGuidePicture: View {
+    let path: String
+    let caption: String
+    let isFullScreen: Bool
+    var isFocused = false
+
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: isFullScreen ? .center : .leading, spacing: 12) {
+            Group {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                } else {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Color.white.opacity(0.06))
+                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .overlay {
+                            if failed {
+                                Label(
+                                    L10n.string("settings_guides_picture_failed", fallback: "The picture couldn't be loaded"),
+                                    systemImage: "photo"
+                                )
+                                .font(.appFont(size: 19, weight: .medium))
+                                .foregroundColor(.white.opacity(0.5))
+                            } else {
+                                ProgressView()
+                            }
+                        }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.white.opacity(isFocused ? 0.9 : 0.12), lineWidth: isFocused ? 4 : 1)
+            )
+            if !caption.isEmpty || isFocused {
+                HStack(spacing: 10) {
+                    if !caption.isEmpty {
+                        Text(SettingsGuideParser.attributed(caption))
+                            .foregroundColor(.white.opacity(0.65))
+                    }
+                    if isFocused, !isFullScreen {
+                        Text(L10n.string("settings_guides_picture_enlarge", fallback: "Select to see it full screen"))
+                            .foregroundColor(.white.opacity(0.45))
+                    }
+                }
+                .font(.appFont(size: 18, weight: .medium))
+                .lineLimit(2)
+            }
+        }
+        .task(id: path) { await load() }
+    }
+
+    private func load() async {
+        guard image == nil else { return }
+        let library = SettingsGuideLibrary.shared
+        let data = await SettingsGuidePictures.shared.data(for: path, source: SettingsGuideLibrary.source, version: library.version)
+        if let data, let picture = UIImage(data: data) {
+            image = picture
+        } else {
+            failed = true
         }
     }
 }
