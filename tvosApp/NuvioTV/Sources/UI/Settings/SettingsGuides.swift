@@ -443,7 +443,7 @@ final class SettingsGuideLibrary: ObservableObject {
     @Published private(set) var version = 0
 
     /// Where the guides are downloaded from (test builds point at their own branch).
-    static var source = SettingsGuideDownloader.defaultSource
+    static var source = URL(string: "https://raw.githubusercontent.com/david325345/NuvioTVOS/assistant-guides/guides/")!
     static let checkInterval: TimeInterval = 600
 
     private var loading: Task<Void, Never>?

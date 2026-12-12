@@ -362,7 +362,7 @@ final class SettingsSearchNavigator: ObservableObject {
     /// How long a row given up on may still show and take the focus.
     static let lateWait: TimeInterval = 3
     /// Test builds: the note when a row isn't shown says what the wait saw.
-    static var diagnostics = false
+    static var diagnostics = true
     private var startedAt = Date()
     private var categoriesShown: [(SettingsCategory, TimeInterval)] = []
 
