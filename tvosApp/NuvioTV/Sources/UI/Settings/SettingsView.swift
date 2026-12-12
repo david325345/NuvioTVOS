@@ -2085,6 +2085,9 @@ struct SettingsView: View {
                             // A newly opened category should lock to its first row again.
                             detailVisited = false
                         }
+                        // After a search result, Back goes to the results from here too: the
+                        // focus can be in this column when the jump didn't reach its row.
+                        .onExitCommand(perform: backReturnsToResults ? { returnToSearchResults() } : nil)
                 }
 
                 Group {
@@ -2104,6 +2107,7 @@ struct SettingsView: View {
                             selectedCategoryHeader
                             SubtitleStyleSettingsView(accentColor: accentColor)
                         }
+                        .onAppear { searchNavigator.categoryShown(selectedCategory) }
                         .padding(.leading, 44)
                         .padding(.trailing, 72)
                         // No bottom padding: the scrolling controls run all the way
@@ -2116,6 +2120,8 @@ struct SettingsView: View {
                                 selectedCategoryHeader
                                 selectedCategoryContent
                             }
+                            // A search's jump waits for the rows from here on.
+                            .onAppear { searchNavigator.categoryShown(selectedCategory) }
                             .padding(.leading, 44)
                             .padding(.trailing, 72)
                             .padding(.vertical, 56)
@@ -2384,6 +2390,11 @@ struct SettingsView: View {
         selectedCategory = category
         // After the category change's own reset: the pane is entered, not locked.
         DispatchQueue.main.async { detailVisited = true }
+    }
+
+    /// Back goes to the search results: the last jump came from them.
+    private var backReturnsToResults: Bool {
+        searchNavigator.returnsToResults && !search.query.isEmpty && !search.isOpen
     }
 
     private func returnToSearchResults() {
