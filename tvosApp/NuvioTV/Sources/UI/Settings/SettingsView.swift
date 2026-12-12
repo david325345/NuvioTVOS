@@ -2407,7 +2407,8 @@ struct SettingsView: View {
             // setting is opened from it, so the focus has nowhere to be but on its row.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                 openSearch()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { openSearchResult(entry) }
+                // The keyboard's first load builds Settings again: after it.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { openSearchResult(entry) }
             }
         }
     }

@@ -569,6 +569,9 @@ final class SettingsSearchNavigator: ObservableObject {
     private func land() {
         isLanding = true
         landingTask?.cancel()
+        // Pictures for the guides: the rows stay unlocked, so the reached row can still take
+        // the focus when it asks again (it does, a few times).
+        guard !GuideShot.isActive else { return }
         landingTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard !Task.isCancelled else { return }
@@ -697,7 +700,7 @@ private struct SettingsSearchAnchor: ViewModifier {
                 // Pictures for the guides: right after launch the tab menu can still hold the
                 // focus (and cover the categories), so the row asks for it again.
                 guard GuideShot.isActive, highlighted == row else { return }
-                for delay in [0.9, 1.9, 3.2] as [TimeInterval] {
+                for delay in [0.9, 1.9, 3.2, 4.6] as [TimeInterval] {
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                         if navigator.highlighted == row { takeFocus() }
                     }
