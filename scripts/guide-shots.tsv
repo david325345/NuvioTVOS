@@ -1,0 +1,5 @@
+integrations	Integrations	14
+usenet-add-server	usenet_add_server	10
+usenet-always-use-my-servers	usenet_prefer_own_title	10
+stream-list-manage-badges	tvos_settings_manage_badges	10
+playback-auto-select-stream	tvos_settings_auto_select_stream	10

@@ -1042,6 +1042,13 @@ struct ContentView: View {
             watchPartyOwner.resumeAfterForeground()
         }
         .onAppear {
+            // Pictures for the guides: straight to Settings, nothing in front of it.
+            if GuideShot.isActive, !resolvedInitialScreen {
+                resolvedInitialScreen = true
+                selectedTab = .settings
+                activeScreen = .main
+                return
+            }
             Task { await releaseUpdateService.checkIfNeeded() }
             Task { await announcementService.checkIfNeeded() }
             startAIOStreamsAndPlugins()

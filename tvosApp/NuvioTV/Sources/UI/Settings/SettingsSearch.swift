@@ -524,7 +524,8 @@ final class SettingsSearchNavigator: ObservableObject {
         highlightTask?.cancel()
         highlightTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 2_200_000_000)
-            guard !Task.isCancelled else { return }
+            // Pictures for the guides keep the reached row outlined.
+            guard !Task.isCancelled, !GuideShot.isActive else { return }
             self?.highlighted = nil
         }
     }
@@ -604,7 +605,8 @@ final class SettingsSearchNavigator: ObservableObject {
         highlightTask?.cancel()
         highlightTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 2_200_000_000)
-            guard !Task.isCancelled else { return }
+            // Pictures for the guides keep the reached row outlined.
+            guard !Task.isCancelled, !GuideShot.isActive else { return }
             self?.highlighted = nil
         }
     }

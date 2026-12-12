@@ -1,0 +1,49 @@
+name: Guide screenshots (fork)
+
+on:
+  push:
+    branches: [guide-shots]
+  workflow_dispatch:
+
+jobs:
+  shots:
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install Tuist
+        run: brew install tuist
+      - name: Generate Xcode project
+        run: tuist generate --path tvosApp --no-open
+      - name: Pick a simulator
+        id: sim
+        run: |
+          udid=$(xcrun simctl list devices available --json | ruby -rjson -e '
+            devices = JSON.parse(STDIN.read).fetch("devices").select { |runtime, _| runtime.include?(".tvOS-") }.values.flatten
+            device = devices.find { |d| d["name"].include?("4K") } || devices.first
+            abort "No available tvOS simulator." unless device
+            STDERR.puts "Simulator: #{device["name"]}"
+            puts device.fetch("udid")
+          ')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -workspace tvosApp/NuvioTV.xcworkspace -scheme NuvioTV -configuration Debug \
+            -destination "platform=tvOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "$RUNNER_TEMP/dd" build CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES -quiet 2>&1 | tee build.log \
+            || { grep -E "error: " build.log | grep -v "produced no further output" | sort -u | head -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; }
+      - name: Take the pictures
+        run: |
+          app=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 2 -name "NuvioTV.app" -path "*appletvsimulator*" | head -1)
+          echo "App: $app"
+          bash scripts/guide-shots.sh "$app" scripts/guide-shots.tsv "$RUNNER_TEMP/shots" "${{ steps.sim.outputs.udid }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guide-shots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 14

@@ -2264,6 +2264,7 @@ struct SettingsView: View {
         .animation(.easeInOut(duration: 0.18), value: presentedProfilePinMode != nil)
         .onAppear {
             TVHomeDebugTrace.log("settings.appear category=\(selectedCategory.rawValue)")
+            openGuideShotIfAsked()
         }
         .onDisappear {
             TVHomeDebugTrace.log("settings.disappear")
@@ -2385,6 +2386,23 @@ struct SettingsView: View {
             focusedLanguagePreference = picker
         }
     }
+
+    /// Pictures for the guides (`GuideShot`): the setting asked for, once, after the page settles.
+    private func openGuideShotIfAsked() {
+        guard GuideShot.isActive, !Self.guideShotOpened else { return }
+        Self.guideShotOpened = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            if let entry = GuideShot.entry {
+                openSearchResult(entry)
+            } else if let category = GuideShot.category {
+                selectedCategory = category
+                if usesGroups { groupPageOpen = true }
+                DispatchQueue.main.async { detailVisited = true }
+            }
+        }
+    }
+
+    @MainActor private static var guideShotOpened = false
 
     /// Goes to a setting a search found: its category (and page), focus on its row.
     private func openSearchResult(_ entry: SettingsSearchEntry) {
