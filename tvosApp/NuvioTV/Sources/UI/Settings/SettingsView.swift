@@ -2392,14 +2392,20 @@ struct SettingsView: View {
         guard GuideShot.isActive, !Self.guideShotOpened else { return }
         Self.guideShotOpened = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            if let entry = GuideShot.entry {
-                openSearchResult(entry)
-            } else if let category = GuideShot.category {
-                selectedCategory = category
-                if usesGroups { groupPageOpen = true }
-                DispatchQueue.main.async { detailVisited = true }
-            }
+            // Into Settings first, as a person would be: at launch the focus is in the tab
+            // menu, and a row can't take it from there. Another category than the setting's,
+            // so the jump goes in as one from the search does.
+            let entry = GuideShot.entry
+            openGuideShotCategory(GuideShot.category ?? (entry?.settingsCategory == .about ? .account : .about))
+            guard let entry else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { openSearchResult(entry) }
         }
+    }
+
+    private func openGuideShotCategory(_ category: SettingsCategory) {
+        selectedCategory = category
+        if usesGroups { groupPageOpen = true }
+        DispatchQueue.main.async { detailVisited = true }
     }
 
     @MainActor private static var guideShotOpened = false
