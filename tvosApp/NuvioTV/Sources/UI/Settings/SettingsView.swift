@@ -3118,6 +3118,9 @@ private struct SettingsSearchResultsView: View {
             ) {
                 assistant.ask(query)
             }
+        }
+    }
+
     private static func guideFocusID(_ hit: SettingsGuideSearch.Hit) -> String { "guide:\(hit.id)" }
 
     /// The guides' chapters about the search, above the settings.
@@ -3386,6 +3389,8 @@ private struct SettingsAssistantAnswerCard: View {
         .focused($isFocused)
         .focusEffectDisabledIfAvailable()
     }
+}
+
 /// A guide's chapter in the search results.
 private struct SettingsGuideCard: View {
     let chapter: SettingsGuideChapter
