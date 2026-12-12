@@ -114,6 +114,12 @@ final class SettingsAssistantTests: XCTestCase {
         XCTAssertEqual(fourth.map(\.text), ["Guide A, new"])
     }
 
+    func testWithoutAIASearchOffersTheAIProviderSetting() throws {
+        let provider = try index().entries.first { $0.title == "surprise_me_ai_provider" && $0.pages.contains(.settingsAssistant) }
+        XCTAssertNotNil(provider, "the Search with AI row opens Settings Assistant's AI Provider")
+        XCTAssertEqual(provider?.category, "Integrations")
+    }
+
     func testWithoutAProviderTheAssistantIsOff() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "SettingsAssistantTests"))
         defaults.removePersistentDomain(forName: "SettingsAssistantTests")

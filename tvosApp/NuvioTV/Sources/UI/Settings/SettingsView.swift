@@ -3087,10 +3087,36 @@ private struct SettingsSearchResultsView: View {
         }
     }
 
+    /// Settings › Integrations › Settings Assistant › AI Provider, where AI is set up.
+    private static let assistantProviderEntry = SettingsSearchIndex.shared.entries.first {
+        $0.title == "surprise_me_ai_provider" && $0.pages.contains(.settingsAssistant)
+    }
+
+    /// AI isn't set up: what it would add, and a way to its settings.
+    @ViewBuilder
+    private var assistantSetupRow: some View {
+        if let entry = Self.assistantProviderEntry {
+            SettingsAssistantAskRow(
+                title: L10n.string("settings_assistant_setup", fallback: "Search with AI"),
+                subtitle: L10n.string(
+                    "settings_assistant_setup_subtitle",
+                    fallback: "Ask in your own words: AI finds the right setting better and faster. Set it up with a free Gemini key (recommended)."
+                ),
+                isBusy: false,
+                accentColor: accentColor
+            ) {
+                onOpen(entry)
+            }
+        }
+    }
+
     @ViewBuilder
     private var resultList: some View {
         if assistantAvailable || assistant.question.map(isAbout) == true {
             assistantSection
+            Color.clear.frame(height: 18)
+        } else if Self.assistantProviderEntry != nil {
+            assistantSetupRow
             Color.clear.frame(height: 18)
         }
 
