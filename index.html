@@ -153,6 +153,11 @@ main { padding: 28px clamp(16px, 4vw, 48px) 80px; min-width: 0; }
   background: none; border-top: 0; border-left: 0; border-right: 0; padding: 0;
 }
 .setting:hover { color: var(--accent); }
+.shot { display: block; margin: 14px 0; max-width: 820px; }
+.shot img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); box-shadow: var(--shadow); cursor: zoom-in; background: var(--surface); }
+.shot .cap { display: block; margin-top: 6px; font-size: 13px; color: var(--text-3); }
+.lightbox { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,.86); display: grid; place-items: center; padding: 16px; cursor: zoom-out; }
+.lightbox img { max-width: 100%; max-height: 100%; border-radius: 10px; box-shadow: var(--shadow); }
 .where-list { margin: 14px 0 6px; max-width: 820px; }
 .where-list summary { cursor: pointer; color: var(--text-3); font-size: 14px; }
 .where-list ul { list-style: none; padding: 6px 0 0; margin: 0; }
@@ -519,6 +524,12 @@ marked.use({
         return `<span class="setting" role="button" tabindex="0" data-setting="${escapeHTML(target)}">${text}</span>`;
       }
       return false;
+    },
+    image({ href, title, text }) {
+      if (!href) return '';
+      const src = /^(https?:|data:)/i.test(href) ? href : CONFIG.guides + href.replace(/^\.\//, '');
+      const caption = title || text || '';
+      return `<span class="shot"><img src="${escapeHTML(src)}" alt="${escapeHTML(text || '')}" loading="lazy">${caption ? `<span class="cap">${escapeHTML(caption)}</span>` : ''}</span>`;
     },
   },
 });
@@ -961,10 +972,19 @@ window.addEventListener('hashchange', route);
 window.addEventListener('scroll', hidePop, { passive: true });
 window.addEventListener('resize', hidePop);
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { hidePop(); closeAI(); closeSide(); }
+  if (e.key === 'Escape') { hidePop(); closeAI(); closeSide(); document.querySelectorAll('.lightbox').forEach((b) => b.remove()); }
   if (e.key === '/' && document.activeElement === document.body) { e.preventDefault(); $('q').focus(); }
 });
 document.addEventListener('click', (e) => {
+  const shot = e.target.closest('.shot img');
+  if (shot) {
+    const box = document.createElement('div');
+    box.className = 'lightbox';
+    box.innerHTML = `<img src="${escapeHTML(shot.src)}" alt="${escapeHTML(shot.alt)}">`;
+    box.addEventListener('click', () => box.remove());
+    document.body.appendChild(box);
+    return;
+  }
   const setting = e.target.closest('.setting');
   if (setting) { if (popTarget === setting) hidePop(); else showPop(setting); return; }
   const act = e.target.closest('[data-act]');
