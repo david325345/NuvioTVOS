@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// Pictures for the guides (fork only): launched with `-NuvioGuideShot <setting link>`, Nuvio
 /// skips the sign-in and the profile picker, opens Settings at that setting the way a search
@@ -14,6 +14,9 @@ enum GuideShot {
     }()
 
     static var isActive: Bool { target != nil }
+
+    /// The frame around the setting in the pictures (Nuvio's own highlight is white).
+    static let frameColor = Color(red: 1, green: 0.8, blue: 0)
 
     /// The setting to open, or nil for a category's top (or an unknown link).
     @MainActor static var entry: SettingsSearchEntry? {

@@ -11,7 +11,7 @@ permissions:
 jobs:
   shots:
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,19 +39,12 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/dd" build CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES -quiet 2>&1 | tee build.log \
             || { grep -E "error: " build.log | grep -v "produced no further output" | sort -u | head -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1; }
       - name: Take the pictures
+        env:
+          GUIDE_SHOTS_PUSH: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
         run: |
           app=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 2 -name "NuvioTV.app" -path "*appletvsimulator*" | head -1)
           echo "App: $app"
           bash scripts/guide-shots.sh "$app" scripts/guide-shots.tsv "$RUNNER_TEMP/shots" "${{ steps.sim.outputs.udid }}"
-      - name: Put the pictures on the guide-shots-out branch
-        if: always()
-        run: |
-          [ -d "$RUNNER_TEMP/shots" ] || exit 0
-          cd "$RUNNER_TEMP/shots"
-          git init -q -b guide-shots-out
-          git add -A
-          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Guide pictures from ${GITHUB_SHA::9}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/guide-shots-out
       - uses: actions/upload-artifact@v4
         if: always()
         with:

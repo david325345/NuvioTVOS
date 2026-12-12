@@ -666,7 +666,15 @@ private struct SettingsSearchAnchor: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay {
-                if navigator.highlighted == row {
+                if navigator.highlighted == row, GuideShot.isActive {
+                    // Pictures for the guides: a yellow frame around the row, seen at once.
+                    RoundedRectangle(cornerRadius: 30, style: .continuous)
+                        .strokeBorder(GuideShot.frameColor, lineWidth: 6)
+                        .padding(-7)
+                        .shadow(color: GuideShot.frameColor.opacity(0.6), radius: 15)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                } else if navigator.highlighted == row {
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
                         .strokeBorder(Color.white, lineWidth: 4)
                         .shadow(color: .white.opacity(0.55), radius: 14)
