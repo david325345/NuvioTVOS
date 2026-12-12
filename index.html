@@ -789,10 +789,12 @@ function renderMessage(m) {
   return `<div class="msg a"><div class="bubble"><div class="prose">${render(m.text)}</div>${sources ? `<div class="sources">${sources}</div>` : ''}</div></div>`;
 }
 
-// The guides for the AI: setting links become "Name (Settings › …)", chapters carry their ids.
+// The guides for the AI: setting links become "Name (Settings › …)", a picture its caption,
+// chapters carry their ids.
 function guideForAI(g) {
   return g.chapters.map((c) => {
     const md = c.md
+      .replace(/^[ \t]*!\[([^\]\n]*)\]\([^)\s]+\)[ \t]*$/gm, (_, cap) => `(Picture: ${cap})`)
       .replace(/\[([^\]\n]+)\]\(setting:([^)\s]+)\)/g, (_, name, target) => {
         const path = pathText(target, false);
         return path ? `${name} (${path})` : name;
