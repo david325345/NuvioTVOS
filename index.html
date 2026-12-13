@@ -173,7 +173,8 @@ main { padding: 28px clamp(16px, 4vw, 48px) 80px; min-width: 0; }
 .pop .label { color: var(--text-3); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
 .pop .full { margin: 4px 0 10px; color: var(--text); }
 .pop .row { display: flex; gap: 8px; }
-.pop .pic { display: block; width: min(412px, calc(100vw - 52px)); aspect-ratio: 16 / 9; height: auto; margin: 0 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); cursor: zoom-in; object-fit: cover; }
+.pop.has-pic { max-width: min(760px, calc(100vw - 24px)); }
+.pop .pic { display: block; width: min(732px, calc(100vw - 52px)); aspect-ratio: 16 / 9; height: auto; margin: 0 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); cursor: zoom-in; object-fit: cover; }
 
 /* AI panel */
 .ai {
@@ -682,9 +683,11 @@ function showPop(el) {
   const p = settingPath(target);
   const pop = $('pop');
   const full = p ? p.parts.concat(p.name).join(' › ') : null;
-  // The setting's picture (images/index.json: setting link → picture), framed as in the guides.
+  // The setting's picture (images/index.json: setting link → picture): its row and what's round it
+  // (images/zoom/), the whole screen on a click.
   const picture = state.pictures[target];
-  const img = picture ? `<img class="pic" src="${escapeHTML(CONFIG.guides + 'images/' + picture)}" alt="${escapeHTML(full || el.textContent)}">` : '';
+  const img = picture ? `<img class="pic" src="${escapeHTML(CONFIG.guides + 'images/zoom/' + picture)}" data-full="${escapeHTML(CONFIG.guides + 'images/' + picture)}" alt="${escapeHTML(full || el.textContent)}">` : '';
+  pop.classList.toggle('has-pic', !!picture);
   pop.innerHTML = img + (full
     ? `<div class="label">Where it is on the Apple TV</div><div class="full">${escapeHTML(full)}</div>
        <div class="row"><button class="btn small" data-act="copy-path">Copy path</button></div>`
@@ -986,7 +989,7 @@ document.addEventListener('click', (e) => {
   if (shot) {
     const box = document.createElement('div');
     box.className = 'lightbox';
-    box.innerHTML = `<img src="${escapeHTML(shot.src)}" alt="${escapeHTML(shot.alt)}">`;
+    box.innerHTML = `<img src="${escapeHTML(shot.dataset.full || shot.src)}" alt="${escapeHTML(shot.alt)}">`;
     box.addEventListener('click', () => box.remove());
     document.body.appendChild(box);
     return;
