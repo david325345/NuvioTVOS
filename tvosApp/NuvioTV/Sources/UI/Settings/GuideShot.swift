@@ -47,10 +47,10 @@ enum GuideShot {
             case "poster":
                 stores.forEach { $0.set("https://example.com/posters/{imdb_id}.jpg", forKey: SettingsKey.customPosterURLPattern) }
             case "topshelf":
-                var configuration = TopShelfConfiguration.load()
+                var configuration = TopShelfConfigurationStore.load()
                 configuration.isEnabled = true
-                configuration.style = .carouselDetails
-                TopShelfConfiguration.save(configuration)
+                configuration.style = TopShelfConfiguration.Style.carouselDetails
+                TopShelfConfigurationStore.save(configuration)
             case "collection":
                 CollectionsStore.saveLocalEdit([["id": "guide-weekend", "title": "Weekend Movies", "folders": []]])
             default:
