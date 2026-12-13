@@ -141,6 +141,68 @@ final class SettingsAssistantTests: XCTestCase {
         XCTAssertFalse(configuration.isUsable)
     }
 
+    // MARK: A busy provider
+
+    private func geminiSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AIServerStub.self]
+        return URLSession(configuration: configuration)
+    }
+
+    private static let reply = Data(#"{"candidates":[{"content":{"parts":[{"text":"{\"answer\":\"Open it.\",\"settings\":[1]}"}]}}]}"#.utf8)
+
+    @MainActor
+    private func ask(model: String) async throws -> Result<SettingsAssistantAnswer, SettingsAssistantError> {
+        await SettingsAssistant.answer(
+            question: "how do I set up usenet",
+            index: try index(),
+            guides: [],
+            language: "English",
+            configuration: SurpriseMeAIConfiguration(provider: .gemini, apiKey: "test", model: model),
+            session: geminiSession(),
+            retryDelays: [0, 0]
+        )
+    }
+
+    @MainActor
+    func testABusyProviderIsAskedAgain() async throws {
+        AIServerStub.reset(["gemini-3.6-flash:generateContent": [(503, Data()), (200, Self.reply)]])
+        let result = try await ask(model: "gemini-3.6-flash")
+        XCTAssertEqual(try result.get().text, "Open it.")
+        XCTAssertEqual(AIServerStub.requests.count, 2)
+    }
+
+    @MainActor
+    func testAModelThatStaysBusyGivesWayToTheNextOne() async throws {
+        AIServerStub.reset([
+            "gemini-3.6-flash:generateContent": [(503, Data())],
+            "gemini-3.8-flash:generateContent": [(200, Self.reply)],
+        ])
+        let result = try await ask(model: "gemini-3.6-flash")
+        XCTAssertEqual(try result.get().text, "Open it.")
+        XCTAssertEqual(AIServerStub.requests.map(\.url?.lastPathComponent), [
+            "gemini-3.6-flash:generateContent", "gemini-3.6-flash:generateContent",
+            "gemini-3.6-flash:generateContent", "gemini-3.8-flash:generateContent",
+        ])
+    }
+
+    @MainActor
+    func testWhenEveryTryIsBusyTheMessageSaysSo() async throws {
+        AIServerStub.reset([
+            "gemini-3.5-flash-lite:generateContent": [(503, Data())],
+            "gemini-3.6-flash:generateContent": [(503, Data())],
+        ])
+        let result = try await ask(model: "gemini-3.5-flash-lite")
+        XCTAssertEqual(result, .failure(.busy(provider: "Gemini")))
+        XCTAssertEqual(AIServerStub.requests.count, 4)
+    }
+
+    func testOnlyGeminiHasAFallbackModel() {
+        XCTAssertEqual(SettingsAssistant.fallbackModel(for: .init(provider: .gemini, apiKey: "k", model: "gemini-3.8-flash")), "gemini-3.5-flash-lite")
+        XCTAssertNil(SettingsAssistant.fallbackModel(for: .init(provider: .openRouter, apiKey: "k", model: "qwen/qwen3.7-flash")))
+        XCTAssertNil(SettingsAssistant.fallbackModel(for: .init(provider: .deepSeek, apiKey: "k", model: "deepseek-flash")))
+    }
+
     func testTheModelFallsBackToTheProvidersDefault() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "SettingsAssistantTests.model"))
         defaults.removePersistentDomain(forName: "SettingsAssistantTests.model")
@@ -181,6 +243,47 @@ private final class GuideServerStub: URLProtocol {
         }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: answer.2)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+/// Answers the AI requests by the URL's last part, one response after another (the last one
+/// again when they run out).
+private final class AIServerStub: URLProtocol {
+    private static let lock = NSLock()
+    private static var responses: [String: [(Int, Data)]] = [:]
+    private static var recorded: [URLRequest] = []
+
+    static var requests: [URLRequest] { lock.withLock { recorded } }
+
+    static func reset(_ responses: [String: [(Int, Data)]]) {
+        lock.withLock {
+            self.responses = responses
+            recorded = []
+        }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let answer = Self.lock.withLock { () -> (Int, Data)? in
+            Self.recorded.append(request)
+            guard var queue = Self.responses[url.lastPathComponent], let first = queue.first else { return nil }
+            if queue.count > 1 { queue.removeFirst() }
+            Self.responses[url.lastPathComponent] = queue
+            return first
+        }
+        guard let answer,
+              let response = HTTPURLResponse(url: url, statusCode: answer.0, httpVersion: "HTTP/1.1", headerFields: nil) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: answer.1)
         client?.urlProtocolDidFinishLoading(self)
     }
 

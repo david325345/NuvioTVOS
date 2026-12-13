@@ -200,6 +200,8 @@ enum SettingsAssistantError: Error, Equatable {
     case rejectedKey
     case limitReached
     case http(Int)
+    /// Still busy after asking again (Gemini's 503: "The model is overloaded").
+    case busy(provider: String)
     case unreachable
     case unreadable
 
@@ -211,6 +213,12 @@ enum SettingsAssistantError: Error, Equatable {
             return L10n.string("settings_assistant_error_limit", fallback: "The AI provider's limit is reached. Try again later, or choose another model.")
         case .http(let status):
             return L10n.format("settings_assistant_error_http", fallback: "The AI provider didn't answer (HTTP %@).", "\(status)")
+        case .busy(let provider):
+            return L10n.format(
+                "settings_assistant_error_busy",
+                fallback: "%@ is busy right now. Try again in a minute, or choose another model.",
+                provider
+            )
         case .unreachable:
             return L10n.string("settings_assistant_error_unreachable", fallback: "Couldn't reach the AI provider. Check the connection and try again.")
         case .unreadable:
@@ -451,13 +459,28 @@ final class SettingsAssistant: ObservableObject {
         }
     }
 
+    /// Statuses that mean the provider is busy for a moment (Gemini's 503 "The model is
+    /// overloaded"): the question is asked again after `retryDelays` (seconds, 2 then 5).
+    nonisolated static let busyStatuses: Set<Int> = [500, 502, 503, 504]
+
+    /// The model asked once more when the chosen one stays busy: the next of Gemini's, all on
+    /// its free tier. Other providers' models can cost differently, so they get none.
+    nonisolated static func fallbackModel(for configuration: SurpriseMeAIConfiguration) -> String? {
+        guard configuration.provider == .gemini else { return nil }
+        let models = configuration.provider.suggestedModels.map(\.id)
+        guard let current = models.firstIndex(of: configuration.model) else { return models.first }
+        let next = models[(current + 1) % models.count]
+        return next == configuration.model ? nil : next
+    }
+
     static func answer(
         question: String,
         index: SettingsSearchIndex,
         guides: [SettingsAssistantGuide],
         language: String,
         configuration: SurpriseMeAIConfiguration,
-        session: URLSession = .shared
+        session: URLSession = .shared,
+        retryDelays: [Double] = [2, 5]
     ) async -> Result<SettingsAssistantAnswer, SettingsAssistantError> {
         let entries = index.entries
         let prompt = SettingsAssistantPrompt.prompt(
@@ -466,6 +489,28 @@ final class SettingsAssistant: ObservableObject {
             guides: SettingsAssistantPrompt.guides(guides, for: question),
             language: language
         )
+        // The chosen model, again while it's busy, then once the fallback.
+        var attempts = [(model: configuration.model, delay: 0.0)] + retryDelays.map { (model: configuration.model, delay: $0) }
+        if let fallback = fallbackModel(for: configuration) { attempts.append((model: fallback, delay: 0)) }
+        for attempt in attempts {
+            if attempt.delay > 0 { try? await Task.sleep(nanoseconds: UInt64(attempt.delay * 1_000_000_000)) }
+            if Task.isCancelled { break }
+            let asked = SurpriseMeAIConfiguration(provider: configuration.provider, apiKey: configuration.apiKey, model: attempt.model)
+            let result = await ask(prompt, question: question, entries: entries, configuration: asked, session: session)
+            if case .failure(.busy) = result { continue }
+            return result
+        }
+        return .failure(.busy(provider: configuration.provider.rawValue))
+    }
+
+    /// One request to the provider.
+    private static func ask(
+        _ prompt: String,
+        question: String,
+        entries: [SettingsSearchEntry],
+        configuration: SurpriseMeAIConfiguration,
+        session: URLSession
+    ) async -> Result<SettingsAssistantAnswer, SettingsAssistantError> {
         guard let request = SettingsAssistantPrompt.request(for: prompt, configuration: configuration) else {
             return .failure(.unreadable)
         }
@@ -483,6 +528,7 @@ final class SettingsAssistant: ObservableObject {
             return .failure(.rejectedKey)
         case 401, 403: return .failure(.rejectedKey)
         case 402, 429: return .failure(.limitReached)
+        case let status where busyStatuses.contains(status): return .failure(.busy(provider: configuration.provider.rawValue))
         default: return .failure(.http(http.statusCode))
         }
         guard let text = SurpriseMeAI.responseText(from: data, provider: configuration.provider),
