@@ -118,3 +118,43 @@ integrations-jellyfin-add-server	jellyfin_add_server	reached 8.9; built again 9.
 integrations-edit-server-connection-name-2	smb_display_name;group=smb_connection;page=;editor=jellyfin_edit_server	reached 9.0; built again 9.4; reached 10.7
 integrations-edit-server-connection-server-url	jellyfin_server_url	reached 9.3; built again 9.8; reached 11.1
 integrations-edit-server-authentication-sign-in-method-2	smb_auth_mode;group=smb_authentication;page=;editor=jellyfin_edit_server	reached 9.1; built again 9.8; reached 11.1
+integrations-edit-server-authentication-api-key	jellyfin_api_key	reached 9.1; built again 9.5; reached 11.0
+integrations-edit-server-authentication-username-2	smb_username;group=smb_authentication;page=;editor=jellyfin_edit_server	reached 9.3; built again 9.8; reached 11.0
+integrations-edit-server-authentication-password-2	smb_password;group=smb_authentication;page=;editor=jellyfin_edit_server	reached 9.1; built again 9.6; reached 11.0
+integrations-edit-server-library-sync-sync-automatically	jellyfin_sync_automatically	reached 8.9; built again 9.2; reached 10.4
+integrations-plex-sign-in-with-plex	plex_sign_in	reached 9.4; built again 9.9; reached 11.2
+integrations-add-ons-add-ons-add-on-url	tvos_settings_add_on_url	built again 10.2; reached 11.4; reached 11.6
+integrations-add-ons-add-ons-add-on-name-optional	tvos_settings_add_on_name_optional	built again 9.8; reached 11.1
+integrations-plugins-plugins-repository-url	tvos_settings_plugin_repository_url	built again 9.4; reached 10.1; reached 10.5
+integrations-plugins-plugins-update-automatically	tvos_settings_plugins_auto_update	built again 9.6; reached 10.2; reached 10.6
+integrations-plugins-update-repository	tvos_settings_plugin_update	built again 10.1; not shown 16.5
+integrations-plugins-developer-mode	tvos_settings_plugin_developer_mode	built again 10.4; not shown 16.5
+integrations-plugins-providers	tvos_settings_plugin_providers	built again 10.1; not shown 16.2
+integrations-plugins-cloudstream-plugins-cloudstream-support	cs3_settings_runtime	built again 11.6; not shown 17.8
+integrations-plugins-cloudstream-plugins-cloudstream-log	cs3_settings_log	built again 9.9; not shown 16.0
+integrations-plugins-set-up-from-a-computer-keep-the-same-address	tvos_settings_plugins_web_setup_keep	built again 10.6; reached 12.4
+integrations-plugins-set-up-from-a-computer-try-again	tvos_settings_plugins_web_setup_retry	built again 9.8; reached 11.2
+layout-discovery-collections-export	tvos_settings_export	built again 9.8; reached 10.7; reached 10.9
+layout-discovery-collections-import	action_import	reached 9.4; built again 10.2; reached 11.5
+layout-discovery-collections-new-collection	tvos_settings_new_collection	reached 9.4; built again 10.0; reached 11.4
+layout-discovery-collections-edit-collection-show-all-tab	tvos_settings_show_all_tab	built again 9.5; reached 10.1; reached 10.6
+layout-discovery-collections-edit-collection-add-catalog	tvos_settings_add_catalog	built again 9.6; reached 10.3; reached 10.7
+layout-discovery-collections-edit-collection-add-tmdb-source	tvos_settings_add_tmdb_source	reached 9.7; built again 10.1; reached 11.5
+layout-discovery-collections-edit-collection-add-mdblist	tvos_settings_add_mdblist	built again 10.0; reached 11.0; reached 11.1
+integrations-read-ahead-on-disk	usenet_disk_read_ahead_title	reached 9.5; built again 9.9; reached 11.3
+integrations-disk-read-ahead-size	usenet_disk_read_ahead_size_title	reached 9.4; built again 10.0; reached 11.4
+integrations-usenet-performance-profile	usenet_profile_title	reached 9.2; built again 9.6; reached 10.9
+integrations-usenet-requests-per-connection	usenet_pipeline_title	reached 9.2; built again 9.7; reached 11.1
+integrations-usenet-check-availability-on-usenet	usenet_auto_check_title	reached 9.3; built again 10.0; reached 11.3
+integrations-usenet-usenet-log	=Usenet%20Log	reached 9.3; built again 9.8; reached 11.1
+integrations-usenet-played-releases-first	usenet_played_first_title	reached 9.1; built again 9.6; reached 11.1
+integrations-usenet-save-to-nuvio-account	usenet_sync_title	reached 9.1; built again 9.5; reached 10.8
+integrations-edit-server-connection-name-3	smb_display_name;group=smb_connection;page=;editor=usenet_edit_server	reached 9.2; built again 9.7; reached 11.0
+integrations-edit-server-connection-host-2	smb_host;group=smb_connection;page=;editor=usenet_edit_server	reached 9.0; built again 9.4; reached 10.7
+integrations-edit-server-connection-port-2	smb_port;group=smb_connection;page=;editor=usenet_edit_server	reached 9.1; built again 9.7; reached 10.8
+integrations-edit-server-connection-connections	usenet_connections	reached 9.2; built again 9.8; reached 10.9
+integrations-edit-server-connection-priority	usenet_priority	reached 9.3; built again 9.8; reached 11.1
+integrations-edit-server-connection-use-this-server	usenet_enabled	reached 9.1; built again 9.5; reached 10.9
+integrations-edit-server-authentication-username-3	smb_username;group=smb_authentication;page=;editor=usenet_edit_server	reached 9.0; built again 9.3; reached 10.6
+integrations-edit-server-authentication-password-3	smb_password;group=smb_authentication;page=;editor=usenet_edit_server	reached 9.5; built again 10.0; reached 11.3
+integrations-aiostreams-start-aiostreams	=Start%20AIOStreams	reached 9.5; built again 9.9; reached 11.6
