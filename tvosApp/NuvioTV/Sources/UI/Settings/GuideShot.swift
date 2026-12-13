@@ -33,6 +33,7 @@ enum GuideShot {
         for name in setup {
             switch name {
             case "grid": stores.forEach { $0.set("Grid View", forKey: SettingsKey.homeLayout) }
+            case "iptv": turnOn(SettingsKey.nativeIPTVEnabled)
             case "loudness": turnOn(SettingsKey.loudnessNormalizer)
             case "diskcache": turnOn(SettingsKey.hybridDiskCacheEnabled)
             case "duallayer": turnOn(SettingsKey.preferDualLayerDolbyVision)

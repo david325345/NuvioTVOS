@@ -1,0 +1,16 @@
+appearance-sidebar-show-live-tv-row-on-home	iptv_show_home_row;group=settings_sidebar_tabs	22	iptv
+layout-discovery-live-tv-show-live-tv-on-home	iptv_show_home_row;group=nav_live_tv	22	iptv
+layout-discovery-details-page-show-poster	tvos_settings_details_poster	22
+integrations-settings-assistant-guides-guides-in-search	settings_assistant_guides_in_search	22
+playback-playback-behavior-show-current-time	player_show_current_time	22
+playback-playback-behavior-show-parental-guide	player_show_parental_guide	22
+playback-audio-subtitle-languages-preferred-secondary-audio	tvos_playback_preferred_secondary_audio	22
+playback-audio-subtitle-languages-prioritize-audio-language-in-secondary-sources	tvos_playback_prioritize_secondary_audio_language	22
+playback-audio-subtitle-languages-secondary-subtitle-position	tvos_settings_secondary_subtitle_position	22
+playback-audio-video-processing-video-processing-profile-7-as-hdr10-base-layer	tvos_settings_profile7_hdr10_base_layer	26	duallayer
+playback-audio-video-processing-video-processing-dual-layer-route	tvos_settings_dual_layer_route	26	duallayer
+playback-audio-video-processing-video-processing-hardware-decode-on-software-path-experime	tvos_settings_sw_path_hw_decode	24
+integrations-emby-add-server	jellyfin_add_server;group=emby_group_title	22
+integrations-add-ons-add-ons-refresh-add-ons	tvos_settings_refresh_addons	22
+integrations-tmdb-modules-details	settings_tmdb_module_details	26
+integrations-tmdb-modules-trailers	settings_tmdb_module_trailers	26
