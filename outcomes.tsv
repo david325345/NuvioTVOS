@@ -1,0 +1,40 @@
+integrations-usenet-add-server	usenet_add_server	reached 19.6
+integrations-usenet-always-use-my-servers	usenet_prefer_own_title	reached 9.7; built again 10.3; reached 11.7
+appearance-custom-poster-url-poster-url-custom-poster-url	=Custom%20Poster%20URL;group==Poster%20URL	reached 9.9; built again 10.7; reached 12.2
+layout-discovery-stream-list-text-size	tvos_settings_stream_list_text_size	reached 10.1; built again 10.7; reached 12.7
+layout-discovery-stream-list-title-size	tvos_settings_stream_list_title_size	reached 10.0; built again 10.9; reached 12.6
+layout-discovery-stream-list-details-size	tvos_settings_stream_list_detail_size	reached 9.8; built again 10.4; reached 11.8
+layout-discovery-stream-list-card-size	tvos_settings_stream_list_card_size	reached 11.7; built again 12.9; reached 14.4
+layout-discovery-stream-list-list-width	tvos_settings_stream_list_width	reached 9.7; built again 10.3; reached 11.8
+layout-discovery-stream-list-list-height	tvos_settings_stream_list_height	reached 9.6; built again 10.3; reached 11.9
+layout-discovery-stream-list-name-lines	tvos_settings_stream_list_name_lines	reached 9.9; built again 10.5; reached 12.0
+layout-discovery-stream-list-description-lines	tvos_settings_stream_list_description_lines	reached 10.2; built again 11.1; reached 13.1
+layout-discovery-stream-list-hide-add-on-name	tvos_settings_stream_list_hide_addon_name	reached 9.9; built again 11.2; reached 12.7
+layout-discovery-stream-list-symbols-instead-of-emoji	tvos_settings_stream_list_symbol_icons	reached 10.0; built again 10.8; reached 12.6
+layout-discovery-stream-list-reset-to-defaults	tvos_settings_stream_list_reset	reached 9.8; built again 10.4; reached 12.2
+layout-discovery-stream-list-manage-badges-add-on-logo	tvos_settings_addon_logo	reached 10.5; built again 11.1; reached 12.1
+integrations-continue-watching-scrobbling-continue-watching-source	trakt_continue_watching_source_title	reached 9.4; built again 10.0; reached 11.1
+integrations-trakt-trakt-client-id	=Trakt%20Client%20ID	reached 9.3; built again 9.9; reached 11.3
+integrations-trakt-trakt-client-secret-optional	=Trakt%20Client%20Secret%20%28optional%29	reached 9.3; built again 9.8; reached 11.3
+integrations-trakt-trakt-redirect-uri	=Trakt%20Redirect%20URI	reached 11.6; built again 12.2; reached 14.3
+integrations-tracking-add-ons-manage-tracking-add-ons	tvos_settings_manage_tracking_addons	reached 9.4; built again 9.9; reached 11.2
+integrations-surprise-me-surprise-me	nav_surprise_me	reached 9.1; built again 9.6; reached 11.3
+integrations-ai-subtitles-ai-subtitle-translation	settings_ai_subtitles_action_title	reached 9.1; built again 9.6; reached 10.9
+integrations-settings-assistant-settings-assistant	settings_assistant_title	reached 9.1; built again 9.5; reached 10.9
+integrations-metadata-providers-tmdb	settings_tmdb_title	reached 9.2; built again 9.7; reached 11.0
+integrations-metadata-providers-anime-integrations	settings_anime_integrations	reached 9.4; built again 9.8; reached 11.1
+integrations-metadata-providers-mdblist-ratings-badges-api-key	settings_mdblist_ratings_title	reached 9.6; built again 10.3; reached 11.5
+integrations-debrid-cloud-library	debrid_cloud_library	reached 9.7; built again 10.3; reached 11.5
+integrations-debrid-resolve-playable-links	debrid_enable_title	reached 9.2; built again 9.6; reached 11.0
+integrations-debrid-real-debrid	tvos_settings_real_debrid	reached 9.4; built again 9.9; reached 11.2
+integrations-debrid-torbox	tvos_settings_torbox	reached 9.1; built again 9.6; reached 11.2
+integrations-debrid-premiumize	tvos_settings_premiumize	reached 9.2; built again 9.7; reached 11.2
+integrations-p2p-bittorrent-p2p-torrent-streaming	tvos_settings_p2p_enabled_title	reached 9.5; built again 10.2; reached 11.3
+integrations-anime-integrations-services-myanimelist	=MyAnimeList	built again 10.6; reached 11.9; reached 12.3
+integrations-anime-integrations-services-kitsu	=Kitsu	built again 9.8; reached 10.5; reached 10.8
+integrations-anime-integrations-kitsu-kitsu-enable-kitsu	settings_kitsu_enable	built again 9.7; reached 11.3
+integrations-anime-integrations-kitsu-kitsu-kitsu-score	settings_kitsu_score	built again 10.2; reached 12.0
+integrations-anime-integrations-kitsu-kitsu-titles-search-kitsu	settings_kitsu_search	built again 10.0; reached 11.7
+integrations-anime-integrations-kitsu-kitsu-titles-convert-ids-for-other-add-ons	settings_anilist_convert_ids;group=settings_kitsu_section_titles	built again 10.0; reached 11.6
+integrations-anime-integrations-kitsu-kitsu-titles-find-on-kitsu	settings_kitsu_find_in_menu	reached 10.9; built again 11.5; reached 12.7
+integrations-anime-integrations-kitsu-kitsu-titles-title-language	settings_anilist_title_language;group=settings_kitsu_section_titles	built again 10.5; reached 11.4; reached 12.1
