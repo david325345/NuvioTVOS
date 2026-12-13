@@ -12,10 +12,10 @@ Where: Settings › Integrations. A tracker keeps your watch history, progress a
 - [Library Source](setting:trakt_library_source_dialog_title;group=tvos_settings_watch_progress_title): which library the "+" on a title saves to, and which library you see (Nuvio Library or a tracker's lists).
 
 ## Trakt
+
+![Settings › Integrations › Trakt › Trakt Client ID](images/integrations-trakt-trakt-client-id.jpg)
+
 1. Create an API app at trakt.tv/oauth/applications and enter [Trakt Client ID](setting:tvos_settings_trakt_client_id) (and [Trakt Redirect URI](setting:tvos_settings_trakt_redirect_uri) exactly as registered; [Trakt Client Secret (optional)](setting:tvos_settings_trakt_client_secret_optional) only for older apps, new ones use PKCE without a secret).
-
-![Settings › Integrations › Connect with Trakt](images/integrations-connect-with-trakt.jpg)
-
 2. [Connect with Trakt](setting:tvos_settings_connect_with_trakt): scan the QR code or enter the code at trakt.tv/activate.
 
 ![Settings › Integrations › Trakt › Watch Stats › Sync Now](images/integrations-trakt-watch-stats-sync-now.jpg)

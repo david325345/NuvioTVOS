@@ -10,7 +10,9 @@ Every Usenet setup has two separate parts, set in different places:
 | **Provider** (NNTP server) | The paid server the video is downloaded from, article by article | Eweka, Newshosting, Frugal Usenet, Easynews, UsenetExpress | Settings › Integrations › Usenet › [Add Server](setting:usenet_add_server) (or the NNTP service in AIOStreams) |
 | **Indexer** | A search site that finds releases and gives out NZB files (a list of the articles that make a release) | NZBGeek, altHUB, DrunkenSlug, NinjaCentral, DogNZB | In whatever searches: the Usenet Direct plugin's settings, or a Newznab add-on in AIOStreams |
 
-An indexer alone plays nothing, and a provider alone finds nothing: you need both. **Usenet Direct is an indexer search** (it finds NZBs); the **provider** is always entered in Settings › Usenet (or in AIOStreams' NNTP service). Providers on the same backbone share the same storage; a second provider on a different backbone helps when articles are missing on the first.
+![Settings › Integrations › Usenet › Add Server](images/integrations-usenet-add-server.jpg)
+
+An indexer alone plays nothing, and a provider alone finds nothing: you need both. **Usenet Direct is an indexer search** (it finds NZBs); the **provider** is always entered in Settings › Integrations › Usenet › [Add Server](setting:usenet_add_server) (or in AIOStreams' NNTP service). Providers on the same backbone share the same storage; a second provider on a different backbone helps when articles are missing on the first.
 
 ## Three ways to get Usenet streams
 | | Search runs on | NZB downloaded by | Video downloaded by | Keys stored |

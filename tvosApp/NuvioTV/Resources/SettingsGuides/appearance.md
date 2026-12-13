@@ -48,6 +48,9 @@ The color behind every screen (Charcoal by default; Black, Midnight, Forest, Plu
 
 ## Custom Poster URL
 Where: Settings › Appearance › Custom Poster URL (Manage). Replaces add-on and provider posters with images from a poster service such as RPDB, Top Posters or Pictorium.
+
+![Settings › Appearance › Custom Poster URL › Poster URL › Custom Poster URL](images/appearance-custom-poster-url-poster-url-custom-poster-url.jpg)
+
 - [Custom Poster URL](setting:tvos_settings_custom_poster_url;group=tvos_settings_poster_url_title): the URL template from the service. It may use placeholders: {id}, {id_type}, {typed_id}, {type}, {shape} and ID types ({imdb_id}, {tmdb_id}, {tvdb_id}…). Most services give the full template on their website, with your key in it.
 - [Clear Custom Poster URL](setting:tvos_settings_clear_custom_poster_url): removes it and returns to the provider's artwork.
 - **Where to Apply**: a switch for each screen (Home, Search, Library and so on) that uses the custom posters.
