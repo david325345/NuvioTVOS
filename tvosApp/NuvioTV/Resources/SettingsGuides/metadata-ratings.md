@@ -15,6 +15,9 @@ TMDB is also needed for the Calendar's Today row, Surprise Me's TMDB titles and 
 
 ### What TMDB is used for
 TMDB is optional, but many parts of Nuvio need it:
+
+![Settings › Integrations › TMDB › Modules › Details](images/integrations-tmdb-modules-details.jpg)
+
 - [Details](setting:settings_tmdb_module_details): translated titles and descriptions, logos and backdrops, cast with photos (and their pages), trailers, episode titles and pictures, season posters.
 - **On a title's page**: Collections (a film's franchise in release order), More Like This, and the Production and Network rows to browse a studio's or channel's titles.
 

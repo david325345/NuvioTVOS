@@ -51,6 +51,9 @@ Hold Select on a catalog card (not Continue Watching) for: **Go to details**, **
 - [Today Row](setting:settings_calendar_today_row) (on): a Home row with the episodes, anime and movies that come out today for the titles you follow in the calendar. Uses TMDB (needs TMDB turned on with a key). The calendar itself is in the calendar guide.
 
 ## Live TV
+
+![Settings › Layout › Live TV › Show Live TV on Home](images/layout-discovery-live-tv-show-live-tv-on-home.jpg)
+
 - [Show Live TV on Home](setting:iptv_show_home_row;group=nav_live_tv) (on, only with Live TV set up): favourite and recent channels and portal VOD rows on Home.
 
 ## Discovery

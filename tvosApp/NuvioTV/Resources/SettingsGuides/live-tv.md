@@ -30,6 +30,9 @@ Typing a long URL with the remote is slow. Choose **Add from phone (QR)**: scan 
 Also on Live TV's Settings tab, for all sources together:
 - **Group duplicate channels**: the same channel from several sources or in several qualities (HD, FHD, 4K, "backup"…) becomes one channel with backups. If the main link fails, Nuvio switches to a backup by itself; you can also pick one in the player (see below).
 - **Channel sort order** (Default, A–Z, Z–A).
+
+![Settings › Layout › Live TV › Show Live TV on Home](images/layout-discovery-live-tv-show-live-tv-on-home.jpg)
+
 - [Show Live TV on Home](setting:iptv_show_home_row;group=nav_live_tv): favourite and recent channels (and portal Movies and Series) as rows on Home. The same switch is in Settings › Layout & Discovery.
 - **Hidden channels**: what you hid; **Unhide all** brings them back.
 
