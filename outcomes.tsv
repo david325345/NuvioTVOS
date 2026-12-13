@@ -1,0 +1,30 @@
+layout-discovery-stream-list-hide-add-on-name	tvos_settings_stream_list_hide_addon_name	built again 11.8; reached 12.7; reached 12.9
+layout-discovery-stream-list-manage-badges-add-on-logo	tvos_settings_addon_logo	reached 12.2; built again 12.8; reached 13.9
+integrations-anime-integrations-kitsu-kitsu-titles-title-language	settings_anilist_title_language;group=settings_kitsu_section_titles	built again 11.1; reached 12.4; reached 12.6
+integrations-anime-integrations-kitsu-kitsu-titles-seasons	settings_anilist_seasons;group=settings_kitsu_section_titles	reached 11.6
+integrations-anime-integrations-kitsu-kitsu-titles-adult-titles	settings_anilist_adult;group=settings_kitsu_section_titles	reached 11.1; built again 11.7; reached 12.9
+integrations-anime-integrations-kitsu-account-email-or-name	settings_kitsu_user	built again 10.2; reached 12.1
+integrations-anime-integrations-kitsu-status-test-connection	settings_anilist_test;group=settings_anilist_section_status;page=animeIntegrations%3Ekitsu	built again 10.9; reached 11.4; reached 12.2
+integrations-anime-integrations-kitsu-status-clear-saved-answers	settings_anilist_clear_cache;group=settings_anilist_section_status;page=animeIntegrations%3Ekitsu	reached 11.2; built again 11.9; reached 13.5
+integrations-anime-integrations-myanimelist-myanimelist-titles-convert-ids-for-other-add-o	settings_anilist_convert_ids;group=settings_mal_section_titles	reached 10.7
+integrations-anime-integrations-myanimelist-myanimelist-titles-title-language	settings_anilist_title_language;group=settings_mal_section_titles	reached 11.4; built again 11.9; reached 13.8
+integrations-anime-integrations-myanimelist-myanimelist-titles-seasons	settings_anilist_seasons;group=settings_mal_section_titles	built again 11.5; reached 12.1; reached 13.3
+integrations-anime-integrations-myanimelist-myanimelist-titles-episode-titles-and-pictures	settings_anilist_episode_details;group=settings_mal_section_titles	built again 11.0; reached 11.2; reached 12.2
+integrations-anime-integrations-myanimelist-status-last-title-or-search	settings_mal_status_titles;group=settings_anilist_section_status;page=animeIntegrations%3Emal	reached 11.2; built again 11.9; reached 13.1
+integrations-anime-integrations-myanimelist-status-tenrai-and-mal-api	settings_mal_status_service	built again 11.6; reached 11.9; reached 12.9
+integrations-anime-integrations-myanimelist-status-clear-saved-answers	settings_anilist_clear_cache;group=settings_anilist_section_status;page=animeIntegrations%3Emal	built again 10.2; reached 12.2
+integrations-anime-integrations-myanimelist-account-client-id	settings_anilist_client_id;group=settings_anilist_section_account	reached 10.8; built again 11.5; reached 12.8
+integrations-anime-integrations-anilist-anilist-convert-ids-for-other-add-ons	settings_anilist_convert_ids;group=settings_anilist_setup_title	built again 10.5; reached 12.6
+integrations-anime-integrations-anilist-client-id	settings_anilist_client_id;group=	built again 10.5; reached 12.8
+integrations-tmdb-modules-trailers	settings_tmdb_module_trailers	reached 10.1; built again 10.7; reached 12.1
+integrations-tmdb-modules-basic-info	settings_tmdb_module_basic_info	reached 10.1; built again 10.7; reached 12.3
+integrations-tmdb-modules-details	settings_tmdb_module_details	reached 10.0; built again 10.9; reached 12.0
+integrations-tmdb-modules-credits	settings_tmdb_module_credits	reached 10.0
+integrations-tmdb-modules-collections	settings_tmdb_module_collections	built again 10.2; reached 11.3; reached 11.7
+integrations-mdblist-ratings-badges-api-key-mdblist-setup-mdblist-api-key	settings_mdblist_api_key	reached 9.9; built again 10.6; reached 12.3
+integrations-surprise-me-tab-show-surprise-me	surprise_me_show_tab	reached 10.2
+integrations-surprise-me-ai-optional-ai-provider	surprise_me_ai_provider;group=surprise_me_group_ai	built again 10.5; reached 11.6; reached 12.0
+integrations-settings-assistant-ai-ai-provider	surprise_me_ai_provider;group=settings_assistant_group_ai	built again 10.3; reached 11.6
+integrations-ai-subtitle-translation-ai-provider-gemini-model	settings_ai_subtitles_gemini_model	reached 12.4; built again 13.5; reached 15.1
+integrations-plugins-set-up-from-a-computer-try-again	tvos_settings_plugins_web_setup_retry	built again 10.0; reached 11.5
+integrations-aiostreams-keep-the-configuration-page-address	=Keep%20the%20configuration%20page%20address	built again 11.2; reached 13.1
