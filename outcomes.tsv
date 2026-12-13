@@ -158,3 +158,10 @@ integrations-edit-server-connection-use-this-server	usenet_enabled	reached 9.1; 
 integrations-edit-server-authentication-username-3	smb_username;group=smb_authentication;page=;editor=usenet_edit_server	reached 9.0; built again 9.3; reached 10.6
 integrations-edit-server-authentication-password-3	smb_password;group=smb_authentication;page=;editor=usenet_edit_server	reached 9.5; built again 10.0; reached 11.3
 integrations-aiostreams-start-aiostreams	=Start%20AIOStreams	reached 9.5; built again 9.9; reached 11.6
+integrations-aiostreams-lower-priority-for-aiostreams-and-plugins-test	=Lower%20priority%20for%20AIOStreams%20and%20plugins%20%28test%29	built again 9.8; reached 10.7; reached 11.0
+integrations-aiostreams-keep-the-configuration-page-address	=Keep%20the%20configuration%20page%20address	reached 9.8; built again 10.3; reached 11.6
+integrations-aiostreams-check-for-updates	=Check%20for%20updates	built again 9.8; reached 10.5; reached 10.9
+integrations-aiostreams-source	=Source	built again 9.6; reached 10.4; reached 10.8
+integrations-aiostreams-detailed-aiostreams-log	=Detailed%20AIOStreams%20log	built again 9.5; reached 10.4; reached 10.7
+integrations-aiostreams-save-to-nuvio-account	=Save%20to%20Nuvio%20Account	reached 9.1; built again 9.4; reached 10.7
+integrations-aiostreams-done	=Done	built again 9.8; reached 10.5; reached 10.9
