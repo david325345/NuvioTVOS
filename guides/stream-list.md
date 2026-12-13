@@ -7,6 +7,9 @@ Where: Settings › Layout & Discovery › Stream List (Manage). How the list of
 ![Settings › Subtitle Style › Text › Text Size](images/subtitle-style-text-text-size.jpg)
 
 - [Text Size](setting:tvos_settings_text_size) (default 100 %; 50 % to 150 %): everything in the list.
+
+![Settings › Layout › Stream List › Title Size](images/layout-discovery-stream-list-title-size.jpg)
+
 - [Title Size](setting:tvos_settings_stream_list_title_size) (default Default; choices Match Details, Small, Default, Large): the stream's title.
 - [Title Weight](setting:tvos_settings_stream_list_title_weight) (choices Regular, Medium, Semibold, Default).
 - [Details Size](setting:tvos_settings_stream_list_detail_size) (choices Small, Default, Large): the file name and details beside the name.
@@ -34,11 +37,11 @@ Where: Settings › Layout & Discovery › Stream List (Manage). How the list of
 Badges are small marks on a stream card for its qualities: 4K, HDR, Dolby Vision, Atmos, DTS, the release group, the streaming service a WEB release came from… Where: Stream List › [Manage Badges](setting:tvos_settings_manage_badges) ("Add badge packs and pick their badges").
 
 ### Where badges come from
+Nuvio reads each stream's name, description and file name, as the add-on wrote them, and shows a badge for what it finds. There are two kinds:
+- **Badge packs**: sets of images made by the community, the same packs Nuvio on Android TV uses. Each badge in a pack has a pattern (what text it matches, e.g. "DV" or "Dolby Vision") and an image; badges are sorted into groups (resolution, HDR, audio, source…).
 
 ![Settings › Layout › Stream List › Manage Badges › Nuvio Badges](images/layout-discovery-stream-list-manage-badges-nuvio-badges.jpg)
 
-Nuvio reads each stream's name, description and file name, as the add-on wrote them, and shows a badge for what it finds. There are two kinds:
-- **Badge packs**: sets of images made by the community, the same packs Nuvio on Android TV uses. Each badge in a pack has a pattern (what text it matches, e.g. "DV" or "Dolby Vision") and an image; badges are sorted into groups (resolution, HDR, audio, source…).
 - [Nuvio Badges](setting:tvos_settings_nuvio_badges): badges drawn by Nuvio itself, no images to download: the official Dolby, DTS, HDR10+ and Blu-ray marks, 4K Ultra HD and HEVC marks, and the logo of the streaming service of a WEB release (as named in "Show.S01E01.1080p.NF.WEB-DL"). Dolby Vision gets "FEL" or "MEL" when the release names its layer; formats without an official mark (Dolby Digital, AAC, FLAC, Opus, PCM, IMAX, 3D) are plain labels. Order: resolution, video range, audio, channels, source, codec, bit depth, edition.
 
 Only what the add-on writes can be found: an add-on that writes little gets few badges. AIOStreams in Nuvio sends its own reading of each release, so its streams get badges even with a short description.
@@ -64,11 +67,11 @@ A pack's badges come in groups, and the groups' order is the badges' order on a 
 The packs you added sync with your Nuvio account to Nuvio on your other devices. Which groups and badges are on, and their order, are kept per profile on this Apple TV.
 
 ## Problems
+- **No badges**: add a badge pack (or turn on Nuvio Badges) and check that the pack and its groups are on. Badges match what the add-on writes about a stream; an add-on that writes little gets few badges.
+- **A new pack shows nothing**: its groups start off when another pack is on. Open the pack and turn on the groups you want.
 
 ![Settings › Layout › Stream List › Manage Badges › Badges per Card](images/layout-discovery-stream-list-manage-badges-badges-per-card.jpg)
 
-- **No badges**: add a badge pack (or turn on Nuvio Badges) and check that the pack and its groups are on. Badges match what the add-on writes about a stream; an add-on that writes little gets few badges.
-- **A new pack shows nothing**: its groups start off when another pack is on. Open the pack and turn on the groups you want.
 - **Too many badges, cards get tall**: lower [Badges per Card](setting:tvos_settings_manage_badges_per_card), turn off groups you don't need, or choose a smaller [Badge Size](setting:tvos_settings_stream_list_badge_size).
 - **The wrong badge shows**: the pack's pattern matched something in the description. Turn that badge off in its group, or use [Nuvio Badges](setting:tvos_settings_nuvio_badges).
 - **The list is cut off or too small**: try List Width Wide or Full, List Height Tall, a smaller Card Size or Text Size.

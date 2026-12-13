@@ -7,11 +7,14 @@ Where: Settings › Integrations. Play your own files from a NAS, a computer or 
 Everything here is per profile: each profile adds its own servers.
 
 ## SMB (NAS or computer shares)
+For a NAS, a Windows PC or a Mac sharing folders on your network.
 
 ![Settings › Integrations › SMB › Add Server](images/integrations-smb-add-server.jpg)
 
-For a NAS, a Windows PC or a Mac sharing folders on your network.
 1. [Add Server](setting:smb_add_server) (in the SMB group).
+
+![Settings › Integrations › SMB › Edit Server › Connection › Name](images/integrations-edit-server-connection-name.jpg)
+
 2. Connection: [Name](setting:smb_display_name;group=smb_connection;page=;editor=smb_edit_server) (shown in Settings and on Home), [Host](setting:smb_host;group=smb_connection;page=;editor=smb_edit_server) (e.g. 192.168.1.10 or nas.local), [Port](setting:smb_port;group=smb_connection;page=;editor=smb_edit_server) (blank for 445).
 3. Authentication: [Sign-in Method](setting:smb_auth_mode;group=smb_authentication;page=;editor=smb_edit_server) (Anonymous, Guest, or Sign In with a user), [Username](setting:smb_username;group=smb_authentication;page=;editor=smb_edit_server), [Password](setting:smb_password;group=smb_authentication;page=;editor=smb_edit_server) (stored on this Apple TV), [Domain (optional)](setting:smb_domain).
 4. [Max Folder Depth](setting:smb_max_depth) (1–12): how many folders deep the scan looks.
@@ -27,7 +30,13 @@ There's no media server to ask, so Nuvio reads the file names and looks each tit
 - A file whose name can't be read or matched confidently is listed as unmatched instead of being attached to the wrong title. Rename it and scan again.
 
 ## Jellyfin
+
+![Settings › Integrations › Jellyfin › Add Server](images/integrations-jellyfin-add-server.jpg)
+
 1. [Add Server](setting:jellyfin_add_server;group=jellyfin_group_title) in the Jellyfin group.
+
+![Settings › Integrations › Jellyfin › Edit Server › Connection › Name](images/integrations-edit-server-connection-name-2.jpg)
+
 2. Connection: [Name](setting:smb_display_name;group=smb_connection;page=;editor=jellyfin_edit_server;focus=jellyfin_group_title), [Server URL](setting:jellyfin_server_url;group=smb_connection;page=;editor=jellyfin_edit_server;focus=jellyfin_group_title) (e.g. http://192.168.1.10:8096).
 3. Authentication: [Sign-in Method](setting:smb_auth_mode;group=smb_authentication;page=;editor=jellyfin_edit_server;focus=jellyfin_group_title): an [API Key](setting:jellyfin_api_key;group=smb_authentication;page=;editor=jellyfin_edit_server;focus=jellyfin_group_title) (Jellyfin Dashboard › API Keys) avoids typing a password with the remote, or [Username](setting:smb_username;group=smb_authentication;page=;editor=jellyfin_edit_server;focus=jellyfin_group_title) and [Password](setting:smb_password;group=smb_authentication;page=;editor=jellyfin_edit_server;focus=jellyfin_group_title).
 4. Library Sync: choose the **Libraries** to sync and **Start Sync**. [Sync Automatically](setting:jellyfin_sync_automatically;group=jellyfin_sync_group_title;page=;editor=jellyfin_edit_server;focus=jellyfin_group_title) refreshes them when Nuvio starts and when you come back to it after a few hours.
@@ -69,10 +78,10 @@ Plex syncs when Nuvio comes back to the foreground (at most every 15 minutes) an
 The Apple TV reaches the server over the network you give it. For SMB and Jellyfin/Emby that's normally your home network (an IP address or a .local name). For a server elsewhere, use an address that works from the Apple TV (a public URL, or a VPN on your router). Plex tries every address the server publishes; "No address for this server answered" means none of them was reachable.
 
 ## Problems
+- **SMB server not found**: use the IP address instead of the name, check the port (445), and that the share allows Guest or your user. On a Mac, turn on File Sharing and the user's SMB access.
 
 ![Settings › Integrations › SMB › Edit Server › Scan › Max Folder Depth](images/integrations-edit-server-scan-max-folder-depth.jpg)
 
-- **SMB server not found**: use the IP address instead of the name, check the port (445), and that the share allows Guest or your user. On a Mac, turn on File Sharing and the user's SMB access.
 - **SMB files missing after a scan**: look at **Unmatched** and **Skipped**: rename unmatched files (title, year, S01E01), raise [Max Folder Depth](setting:smb_max_depth) for deep folder trees. Files under 50 MB are skipped on purpose.
 - **Jellyfin/Emby login is slow to type**: use an API key.
 - **"Invalid API key or credentials"**: create a new API key, or check the user's password. **"The Jellyfin server is limiting requests"**: wait the minutes it says.

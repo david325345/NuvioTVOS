@@ -44,13 +44,13 @@ Tabs: **Titles**, **Subtitles**, **Audio**, **Speed**, **Picture**, **Gestures**
 For a disc image (ISO, Blu-ray folder): the disc's titles, to pick the main film or an extra.
 
 ### Subtitles
-
-![Settings › Subtitle Style › Position › Vertical Position](images/subtitle-style-position-vertical-position.jpg)
-
 - Tracks: **Built-In** (in the file), **External Subtitles** and add-on subtitles ("Fetching add-on subtitles…"), **AI Subtitle Translation** and generated subtitles when they're set up.
 - **Secondary Subtitle**: a second language at the same time, with its own position.
 - **Delay**: move the subtitles earlier or later.
 - **AutoSubSync**: times an add-on subtitle to the video ("In sync", "Not synced", **Sync Subtitle**).
+
+![Settings › Subtitle Style › Position › Vertical Position](images/subtitle-style-position-vertical-position.jpg)
+
 - Style: **Font Size**, [Vertical Position](setting:tvos_settings_vertical_position), [Font](setting:subtitle_font) (including **Your Fonts**, uploaded ones), [Bold](setting:subtitle_bold), **Position** (Top or Bottom), [Text Opacity](setting:subtitle_style_text_opacity), [Outline](setting:subtitle_outline), [Outline Thickness](setting:subtitle_outline_width), [Background](setting:subtitle_background), [Background Opacity](setting:subtitle_background_opacity), [Text Color](setting:subtitle_style_text_color), [Background Color](setting:subtitle_background_color).
 - Presets: **Save as Preset** keeps a style; rename or delete it later. Presets are shared with Settings › Subtitles.
 

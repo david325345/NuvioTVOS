@@ -13,6 +13,9 @@ Where: Settings › Integrations › Metadata Providers › Anime Integrations. 
 - Add-ons and Offline Tables: [Offline Tables](setting:settings_anilist_offline_tables) are the id mapping tables kept on the Apple TV for that conversion.
 - Titles: [Title Language](setting:settings_anilist_title_language;group=settings_anilist_section_titles) (Romaji, English, Native), [Seasons](setting:settings_anilist_seasons;group=settings_anilist_section_titles) (One Title: one series with a tab per AniList entry; Each Entry: every season on its own; progress is kept per choice), [Episode Titles and Pictures](setting:settings_anilist_episode_details;group=settings_anilist_section_titles) (on; from api.ani.zip with artwork from TheTVDB, TMDB or Metahub), [Adult Titles](setting:settings_anilist_adult;group=settings_anilist_section_titles) (off).
 - Home and Search: [AniList Catalogs](setting:settings_anilist_catalogs) (which AniList rows are on Home: overviews, formats, genres, tags, countries, sources, studios, your lists; order them in Layout & Discovery › Home Catalogs), [Search AniList](setting:settings_anilist_search) (on), [Hide Cinemeta Duplicates](setting:settings_anilist_hide_duplicates) (off), [Find on AniList](setting:settings_anilist_find_in_menu) (on; in a card's long-press menu, opens a Cinemeta, TMDB or MAL anime as its AniList title).
+
+![Settings › Integrations › Anime Integrations › Kitsu › Account › Log In](images/integrations-anime-integrations-kitsu-account-log-in.jpg)
+
 - Account: log in with [Client ID](setting:settings_anilist_client_id;group=settings_anilist_section_account) (create a client at anilist.co › Settings › Developer with the **Redirect URL** shown) and [Log In](setting:settings_kitsu_log_in), from this Apple TV or **From Your Phone** (on the same Wi-Fi), or [Or Paste the Token](setting:settings_anilist_token_paste) from a client whose Redirect URL is https://anilist.co/api/v2/oauth/pin. Then: **Write Watched Episodes** (on; after an episode is watched to the end or marked, progress only goes forward), [Also Anime from Cinemeta](setting:settings_anilist_scrobble_cinemeta) (on; anime watched from Cinemeta are written too, found on AniList by their TMDB/IMDb id and air date, never by name), ["+" in Details Adds as](setting:settings_mal_plus_status) (Planning, Watching or Nothing), [AniList Button in Details](setting:settings_anilist_details_button) (on; your list status beside Play: change it, score, favourite or remove).
 - Status: [AniList](setting:settings_anilist_status), [Home Rows](setting:settings_anilist_status_home), [Search](setting:settings_anilist_status_search), [Reviews](setting:settings_anilist_status_reviews), [Your List](setting:settings_anilist_status_account), [Test Connection](setting:settings_anilist_test;group=settings_anilist_section_status;page=animeIntegrations%3EaniList) show the last answers; [Clear Saved Answers](setting:settings_anilist_clear_cache;group=settings_anilist_section_cache) asks AniList again for everything.
 
@@ -39,11 +42,17 @@ Where: Settings › Integrations › Metadata Providers › Anime Integrations. 
 
 ## Where an anime title comes from
 
-![Settings › Integrations › Anime Integrations › AniList › Status › AniList](images/integrations-anime-integrations-anilist-status-anilist.jpg)
+![Settings › Integrations › Anime Integrations › MyAnimeList › MyAnimeList Titles › Find on MyAnimeList](images/integrations-anime-integrations-myanimelist-myanimelist-titles-find-on-myanimelist.jpg)
 
 The same show can reach you in several ways, each with its own id:
 - **Cinemeta** (IMDb, `tt1234567`): the usual Stremio catalog. Anime are series with IMDb's (Cinemeta's) seasons, where several cours are often one long season.
+
+![Settings › Integrations › Anime Integrations › AniList › Status › AniList](images/integrations-anime-integrations-anilist-status-anilist.jpg)
+
 - [AniList](setting:settings_anilist_status) (`anilist:ID`), [MyAnimeList](setting:=MyAnimeList) (`mal:ID`), [Kitsu](setting:settings_kitsu_status_service) (`kitsu:ID`): with their integrations on, their titles open with their own data, built by one engine: seasons as the site has them (each season or cour its own entry), episode titles and pictures from ani.zip, and your list status.
+
+![Settings › Integrations › Metadata Providers › TMDB](images/integrations-metadata-providers-tmdb.jpg)
+
 - [TMDB](setting:settings_tmdb_title) (`tmdb:ID`) and other add-ons' own ids.
 A card in Search and on Home carries a small mark of the site it's from. [Find on AniList](setting:settings_anilist_find_in_menu), [Find on MyAnimeList](setting:settings_mal_find_in_menu) and [Find on Kitsu](setting:settings_kitsu_find_in_menu) (hold Select on a card) open a Cinemeta or TMDB anime as the AniList or MAL title it maps to (a series by its first season, the whole show with One Title), an AniList title as its MAL one and the other way round. It only offers titles the offline tables know; nothing is looked up by name.
 
@@ -64,10 +73,10 @@ The other way, a **Cinemeta anime episode** (`tt…:season:episode`) is also ask
 AIOStreams running in Nuvio decides this with its own setting.
 
 ### How an episode is placed
+Turning an AniList episode into IMDb's season and episode is the hard part (cours, split seasons, absolute numbering, specials). Nuvio tries, in order:
 
 ![Settings › Integrations › Anime Integrations › AniList › Add-ons and Offline Tables › Offline Tables](images/integrations-anime-integrations-anilist-add-ons-and-offline-tables-offline-tables.jpg)
 
-Turning an AniList episode into IMDb's season and episode is the hard part (cours, split seasons, absolute numbering, specials). Nuvio tries, in order:
 1. The **offline tables** on the Apple TV (no request): Fribb's anime-lists (each AniList entry's MAL, AniDB, Kitsu, IMDb, TMDB and TheTVDB ids, with its TheTVDB season and episode offset) and anibridge (which TheTVDB season and episode each AniList episode is, cours, absolute numbering and specials included). Both come straight from GitHub and are refreshed weekly (AniList › Add-ons and Offline Tables › [Offline Tables](setting:settings_anilist_offline_tables) shows them).
 2. **ani.zip** online for what the tables don't know.
 3. A season too new for any table takes the IMDb id of the season before it and starts where Cinemeta has an episode released within three days of the season's start on AniList.
@@ -77,6 +86,9 @@ Where Cinemeta numbers an episode differently from TheTVDB (IMDb runs several co
 An episode nothing can place is not asked by IMDb at all: streams of another episode would be worse than none. Add-ons that take anime ids still get it.
 
 ### Progress back to AniList, MAL and Kitsu
+
+![Settings › Integrations › Anime Integrations › AniList › Also Anime from Cinemeta](images/integrations-anime-integrations-anilist-also-anime-from-cinemeta.jpg)
+
 Watching an AniList, MAL or Kitsu title writes its own entry. With [Also Anime from Cinemeta](setting:settings_anilist_scrobble_cinemeta) (AniList), anime watched from Cinemeta are found on AniList too: the offline tables first, then arm-server turns the TMDB or IMDb id into the AniList entries of the show, newer seasons through AniList's sequels, and the episode by its air date (the same on IMDb, TMDB and AniList whatever their numbering), else TheTVDB's numbers. Titles are never matched by name, and an episode that matches two ways is left alone.
 
 ## Seasons: One Title or Each Entry

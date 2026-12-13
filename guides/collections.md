@@ -20,6 +20,9 @@ Choose **Customize** to change it before adding it. The TMDB folders need TMDB t
 ![Settings › Layout › Collections › New Collection](images/layout-discovery-collections-new-collection.jpg)
 
 1. [New Collection](setting:tvos_settings_new_collection), give it a **Collection name**.
+
+![Settings › Layout › Collections › Edit Collection › Add folder](images/layout-discovery-collections-edit-collection-add-folder.jpg)
+
 2. [Add folder](setting:tvos_settings_add_folder) for each card on Home. A folder has a **Folder title**, a picture (**Image URL**, or an emoji: **Type or pick an emoji**), and optionally a **GIF / animated image URL** ([Play focus GIF](setting:tvos_settings_play_focus_gif) shows it when the card is focused), a **Custom hero backdrop URL**, **Custom hero video URL** and **Custom title logo URL**. [Hide title](setting:tvos_settings_hide_title) leaves the folder's name off its card.
 3. Fill each folder with sources (each becomes a tab inside the folder):
    - [Add Catalog](setting:tvos_settings_add_catalog): any catalog of your installed add-ons (Movie, Series, Anime).
@@ -29,10 +32,10 @@ Choose **Customize** to change it before adding it. The TMDB folders need TMDB t
 4. **Create** (or **Save**).
 
 ## Collection options
+In Edit Collection:
 
 ![Settings › Layout › Collections › Edit Collection › Pin above catalogs](images/layout-discovery-collections-edit-collection-pin-above-catalogs.jpg)
 
-In Edit Collection:
 - [Pin above catalogs](setting:tvos_settings_pin_above_catalogs) (off): shows the collection above the normal Home rows (marked PINNED in the list).
 - [Focus glow](setting:tvos_settings_focus_glow) (on): a soft glow around focused folder cards.
 - [Show All tab](setting:tvos_settings_show_all_tab) (on): an All tab across the folder's tabs.
@@ -52,10 +55,10 @@ The order of collections among the other Home rows is set in Home Catalogs (Cata
 - Without a Nuvio account, collections from Nuvio on Android TV or another Apple TV come over as a file: host the JSON (or use the site's link) and **Fetch URL**. Community sites such as Kaptain's Collection (kaptain.stream) and Xperience (xperience-app.com) build collections in a browser and give a file or link to import.
 
 ## Other kinds of collections
+- **Plex Personal Collections**: your Plex collections as rows on Home (Settings › Integrations › Plex › Personal Collections; see the media servers guide).
 
 ![Settings › Integrations › TMDB › Modules › Collections](images/integrations-tmdb-modules-collections.jpg)
 
-- **Plex Personal Collections**: your Plex collections as rows on Home (Settings › Integrations › Plex › Personal Collections; see the media servers guide).
 - **Movie collections (franchises) on a movie's page**: TMDB's [Collections](setting:settings_tmdb_module_collections) module (Settings › Integrations › Metadata Providers › TMDB) shows the other films of the same collection in release order.
 
 ## Problems

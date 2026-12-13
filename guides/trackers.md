@@ -14,6 +14,9 @@ Where: Settings › Integrations. A tracker keeps your watch history, progress a
 ## Trakt
 1. Create an API app at trakt.tv/oauth/applications and enter [Trakt Client ID](setting:tvos_settings_trakt_client_id) (and [Trakt Redirect URI](setting:tvos_settings_trakt_redirect_uri) exactly as registered; [Trakt Client Secret (optional)](setting:tvos_settings_trakt_client_secret_optional) only for older apps, new ones use PKCE without a secret).
 2. **Connect with Trakt**: scan the QR code or enter the code at trakt.tv/activate.
+
+![Settings › Integrations › Trakt › Watch Stats › Sync Now](images/integrations-trakt-watch-stats-sync-now.jpg)
+
 3. **Trakt Settings** opens the account page: Account (**Username**, **Auth Protocol**, **Token Status**), Watch Stats ([Sync Now](setting:tvos_settings_sync_now;group=tvos_settings_watch_stats;page=trakt) refreshes progress, account and stats), Account Login ([Disconnect](setting:debrid_disconnect;group=account_login;page=trakt)).
 Trakt Features:
 - [Scrobble Playback](setting:tvos_settings_trakt_scrobble;group=tvos_settings_trakt_features): playback progress and watched updates to Trakt.
@@ -27,11 +30,17 @@ Trakt Features:
 ![Settings › Integrations › Simkl › Simkl Client ID](images/integrations-simkl-simkl-client-id.jpg)
 
 1. Create an API app at simkl.com/settings/developer with the **Simkl Redirect URI** shown, and enter [Simkl Client ID](setting:tvos_settings_simkl_client_id_title) (stored only on this Apple TV).
+
+![Settings › Integrations › Simkl › Watch Stats › Sync Now](images/integrations-simkl-watch-stats-sync-now.jpg)
+
 2. Connect with the QR code and PIN at simkl.com/pin. **Simkl Account** opens the account page: Account (**Username**, **Plan**, **Account ID**, **Auth Protocol**, **V1 Client ID** for accounts connected the old way), Watch Stats ([Sync Now](setting:tvos_settings_sync_now;group=tvos_settings_watch_stats;page=simkl)), Account Login ([Disconnect](setting:debrid_disconnect;group=account_login;page=simkl), and [Upgrade to OAuth 2.0](setting:=Upgrade%20to%20OAuth%202.0) to reconnect an old-style connection with the QR flow).
 Simkl Features: [Scrobble Playback](setting:tvos_settings_simkl_scrobble;group=tvos_settings_simkl_features), [Library Source](setting:trakt_library_source_dialog_title;group=tvos_settings_simkl_features) (Plan to Watch as your library), [Watch Progress](setting:trakt_watch_progress_dialog_title;group=tvos_settings_simkl_features), [More Like This](setting:settings_tmdb_module_more_like_this;group=tvos_settings_simkl_features), [Plan to Watch on Home](setting:tvos_settings_simkl_plan_to_watch_home) (off; Plan to Watch movies and series as Home rows).
 Transfers (copy, nothing is deleted in Simkl): Transfer Watch History ([Transfer to Simkl](setting:tvos_settings_simkl_transfer_to_simkl)), Transfer Library ([Transfer to Simkl Plan to Watch](setting:tvos_settings_simkl_transfer_to_plan_to_watch)), Transfer Continue Watching ([Transfer Progress to Simkl](setting:tvos_settings_simkl_transfer_progress_to_simkl), unfinished positions); each from Nuvio Sync/Nuvio Library or a connected Trakt account.
 
 ## MDBList (Watch Progress & Scrobble)
+
+![Settings › Integrations › MDBList › Watch Stats › Sync Now](images/integrations-mdblist-watch-stats-sync-now.jpg)
+
 Connect the account, then **MDBList Account** opens it: Account (**Username**, **Display Name**, **Account ID**, **Auth Protocol**), Watch Stats ([Sync Now](setting:tvos_settings_sync_now;group=tvos_settings_watch_stats;page=mdbListAccount)), Account Login ([Disconnect](setting:debrid_disconnect;group=account_login;page=mdbListAccount)). MDBList Features: [Scrobble Playback](setting:tvos_settings_mdblist_scrobble;group=tvos_settings_mdblist_features), [Library Source](setting:trakt_library_source_dialog_title;group=tvos_settings_mdblist_features) (MDBList collection and watchlist), [Watch Progress](setting:trakt_watch_progress_dialog_title;group=tvos_settings_mdblist_features). MDBList ratings and badges are set separately (see the metadata guide).
 
 ## WeTrakr

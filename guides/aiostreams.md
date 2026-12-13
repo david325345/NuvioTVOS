@@ -97,11 +97,14 @@ AIOStreams 2.39 and newer: on **Home**, the templates' **Import a template** but
 - **After an AIOStreams update the page looks different**: AIOStreams 2.39 regrouped the page (Services, Addons, Filters, Results, Formatter, Playback, Install, Manage). Every setting is still there.
 
 ## A hosted AIOStreams
+1. Open the instance's configuration page in a browser (an address ending in `/stremio/configure`) and configure it the same way.
+2. Copy the add-on's link (it ends in `manifest.json`) from **Install › Stremio** (older versions: **Save & Install** › **Install** › **Copy URL**).
 
 ![Settings › Integrations › Add-ons › Add-on URL](images/integrations-add-ons-add-ons-add-on-url.jpg)
 
-1. Open the instance's configuration page in a browser (an address ending in `/stremio/configure`) and configure it the same way.
-2. Copy the add-on's link (it ends in `manifest.json`) from **Install › Stremio** (older versions: **Save & Install** › **Install** › **Copy URL**).
 3. On the Apple TV: Settings › Integrations › Add-ons › [Add-on URL](setting:tvos_settings_add_on_url), enter the link (an iPhone near the Apple TV offers to type for it, so you can paste) and add it. **Add-on Name** is optional.
+
+![Settings › Playback › Source Filters & Sorting › Preserve Addon Results & Order](images/playback-source-filters-sorting-preserve-addon-results-order.jpg)
+
 4. Optional: Settings › Playback › Source Filters & Sorting › [Preserve Addon Results & Order](setting:tvos_settings_preserve_addon_order) shows AIOStreams' results in its own order, without Nuvio's filtering.
 With a public instance and Usenet, the search comes from the instance's address and the NZB download from yours; see Why built in is better.

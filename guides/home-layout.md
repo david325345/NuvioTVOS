@@ -25,10 +25,10 @@ Where: Settings › Layout & Discovery. How Home, the details page, search and C
 - [Backdrop Expand Delay](setting:tvos_settings_backdrop_expand_delay) (default 3 s, 0–10): how long before it grows.
 
 ## Continue Watching
+Selecting a Continue Watching card resumes it. Hold Select on the card for more: **Go to details** (the details page instead of the streams), **Play manually** (choose the stream), **Start from beginning**, **Remove**. There is no setting that makes a plain press open the details page.
 
 ![Settings › Layout › Continue Watching › Continue Watching Row](images/layout-discovery-continue-watching-continue-watching-row.jpg)
 
-Selecting a Continue Watching card resumes it. Hold Select on the card for more: **Go to details** (the details page instead of the streams), **Play manually** (choose the stream), **Start from beginning**, **Remove**. There is no setting that makes a plain press open the details page.
 - [Continue Watching Row](setting:tvos_settings_continue_watching_row) (on): shows the row on Home.
 - [Landscape Cards](setting:layout_cw_landscape) (off): wide cards in the row.
 - [Sort Order](setting:layout_cw_sort_mode) (default Default; choices Default, Streaming Style, Separate Upcoming Row): Separate Upcoming Row moves episodes not out yet into a row of their own.
@@ -71,6 +71,9 @@ Hold Select on a catalog card (not Continue Watching) for: **Go to details**, **
 - [Focused Button Title](setting:tvos_settings_details_focused_button_title): only the focused action button is white and shows its title; the others show their icon.
 - [Show Poster](setting:tvos_settings_details_poster) (off): the poster beside the information.
 - [IMDb Parental Guide](setting:tvos_settings_details_parental_guide) (off): IMDb's content advisories (violence, profanity, nudity, alcohol and drugs).
+
+![Settings › Layout › Details Sections › Reset](images/layout-discovery-details-sections-details-sections-reset.jpg)
+
 - [Details Sections](setting:tvos_settings_details_sections) (Manage): turn on or off and reorder the sections (Cast, More Like This, Episodes…). [Reset](setting:action_reset;group=tvos_settings_details_sections) restores the default order and visibility.
 
 ## Episode Spoilers
@@ -81,24 +84,27 @@ Hold Select on a catalog card (not Continue Watching) for: **Go to details**, **
 - [Reveal Next Episode](setting:tvos_settings_reveal_next_episode) (off): shows the next episode's details once the one before it is watched.
 
 ## Home Catalogs
-
-![Settings › Layout › Home Catalogs › Refresh All Catalogs](images/layout-discovery-home-catalogs-home-catalogs-refresh-all-catalogs.jpg)
-
 Where: Settings › Layout & Discovery › Home Catalogs (Manage). Every catalog row from your add-ons and integrations.
 - Each catalog can be moved, hidden or renamed in the list.
 - A Plex collection pinned to Home can get its own title: [Rename Row](setting:=Rename%20Row) ("Custom title on Home"); the arrow back restores Plex's name.
+
+![Settings › Layout › Home Catalogs › Refresh All Catalogs](images/layout-discovery-home-catalogs-home-catalogs-refresh-all-catalogs.jpg)
+
 - [Refresh All Catalogs](setting:settings_refresh_all_catalogs_now): reloads every catalog now.
 - [Auto-Refresh Catalogs](setting:settings_catalog_auto_refresh) (default 30 Minutes; choices Disabled, 15 Minutes, 30 Minutes, 1 Hour, Always): reloads catalogs after a while away when you come back to Home.
 - [Catalog Order](setting:tvos_settings_catalog_order_mode) (choices Custom Order, Addon Order): Addon Order follows each add-on's own order; Custom Order keeps your arrangement.
 - "No rows recorded yet" or "No catalogs recorded yet": open Home once so Nuvio sees the catalogs.
 
 ## Collections
+Where: Settings › Layout & Discovery › Collections (Manage). A collection is a folder card on Home that holds catalogs (tabs) from add-ons, TMDB, Trakt lists or MDBList lists. Step by step, with import, sync and problems, in the collections guide.
 
 ![Settings › Layout › Collections › New Collection](images/layout-discovery-collections-new-collection.jpg)
 
-Where: Settings › Layout & Discovery › Collections (Manage). A collection is a folder card on Home that holds catalogs (tabs) from add-ons, TMDB, Trakt lists or MDBList lists. Step by step, with import, sync and problems, in the collections guide.
 - [New Collection](setting:tvos_settings_new_collection): creates one. [Templates](setting:=Templates) (Collection Templates): ready-made collections you can adjust, then add to Home: **Streaming Services** (Netflix, Disney+, Prime Video, Apple TV+, Max, Hulu, Paramount+, Peacock, Crunchyroll, with their logos), **Studios & Franchises** (A24, HBO, Pixar, Marvel, DC…), **Discover by Genre** and **Asian Film & Series**. This is how to get Netflix/Disney-style rows on Home. [Import](setting:action_import) and [Export](setting:tvos_settings_export): share collections as a file or URL; community sites such as Kaptain's Collection (kaptain.stream) and Xperience (xperience-app.com) build collections in a browser and give a file or link to import here.
 - For each collection: [Home](setting:nav_home) shows it on Home; [Collection pages in sidebar](setting:collection_home_sidebar_title) gives each folder a page in the sidebar with your Home layout.
+
+![Settings › Layout › Collections › Edit Collection › Pin above catalogs](images/layout-discovery-collections-edit-collection-pin-above-catalogs.jpg)
+
 - In a collection's editor (Edit Collection): its name; [Pin above catalogs](setting:tvos_settings_pin_above_catalogs) (off) puts it above the normal Home rows; [Focus glow](setting:tvos_settings_focus_glow) (on) a soft glow around focused folder cards; [Show All tab](setting:tvos_settings_show_all_tab) (on) an All tab across the folder's tabs; [Show focused-title hero](setting:tvos_settings_show_focused_hero) (on) the focused title's backdrop and details above the rows; [Add folder](setting:tvos_settings_add_folder) adds a folder.
 - In a folder: [Play focus GIF](setting:tvos_settings_play_focus_gif) shows the folder's GIF when focused; [Hide title](setting:tvos_settings_hide_title) hides the folder name on its card; [Add Catalog](setting:tvos_settings_add_catalog), [Add TMDB Source](setting:tvos_settings_add_tmdb_source), [Add Trakt List](setting:tvos_settings_add_trakt_list), [Add MDBList](setting:tvos_settings_add_mdblist) add tabs.
 

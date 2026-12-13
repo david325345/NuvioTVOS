@@ -39,6 +39,9 @@ Always check your indexer's rules: some forbid streaming tools whatever the addr
 ![Settings › Integrations › Usenet › Add Server](images/integrations-usenet-add-server.jpg)
 
 1. Settings › Integrations › Usenet › [Add Server](setting:usenet_add_server).
+
+![Settings › Integrations › Usenet › Edit Server › Connection › Name](images/integrations-edit-server-connection-name-3.jpg)
+
 2. Connection: [Name](setting:smb_display_name;group=smb_connection;page=;editor=usenet_edit_server), [Host](setting:smb_host;group=smb_connection;page=;editor=usenet_edit_server) (e.g. news.eweka.nl), [SSL / TLS](setting:usenet_ssl) (on; encrypted, port 563 by default), [Port](setting:smb_port;group=smb_connection;page=;editor=usenet_edit_server) (blank for the default: 563 with SSL, 119 without).
 3. Authentication: [Username](setting:smb_username;group=smb_authentication;page=;editor=usenet_edit_server) and [Password](setting:smb_password;group=smb_authentication;page=;editor=usenet_edit_server) (stored on this Apple TV).
 4. [Connections](setting:usenet_connections) (up to 100, at most what your plan allows): a good start is one per 10 Mbit/s of your internet line: 20 for 200 Mbit/s, 50 for 500 Mbit/s. More only helps until the line is full.
@@ -80,11 +83,11 @@ An add-on can send its own servers with each stream (AIOStreams' NNTP service do
 Not playable: zip archives, files compressed inside their archive, and passworded releases whose NZB has no password. Pick another release.
 
 ## Starting time
+A Usenet stream starts in a few seconds; a big release (a 30–60 GB remux) can take 15–20 seconds. Before playing, Nuvio downloads the NZB from the indexer, reads the release's first articles to find the video (inside RAR or 7z volumes, or behind random names), and the player then reads the file's start and end (its index) before the first picture. Ways to make it quicker:
+- Run **Tune**, and use as many connections as the plan allows.
 
 ![Settings › Integrations › Usenet › Requests per Connection](images/integrations-usenet-requests-per-connection.jpg)
 
-A Usenet stream starts in a few seconds; a big release (a 30–60 GB remux) can take 15–20 seconds. Before playing, Nuvio downloads the NZB from the indexer, reads the release's first articles to find the video (inside RAR or 7z volumes, or behind random names), and the player then reads the file's start and end (its index) before the first picture. Ways to make it quicker:
-- Run **Tune**, and use as many connections as the plan allows.
 - [Requests per Connection](setting:usenet_pipeline_title) 2 or 4 when the server is far away.
 - Choose a smaller release (a WEB-DL instead of a remux) when you don't need the remux.
 - The second start of the same release is quicker: Nuvio keeps used NZBs for 14 days and remembers where the player read.
@@ -93,10 +96,10 @@ A Usenet stream starts in a few seconds; a big release (a 30–60 GB remux) can 
 Once it plays, a remux needs no more than the line gives: with Read Ahead on Disk on, it buffers ahead.
 
 ## Limits of indexers
+- Indexers count **API hits** (searches) and **grabs** (NZB downloads) per day. Free tiers allow few of each.
 
 ![Settings › Integrations › Usenet › Check Availability on Usenet](images/integrations-usenet-check-availability-on-usenet.jpg)
 
-- Indexers count **API hits** (searches) and **grabs** (NZB downloads) per day. Free tiers allow few of each.
 - A search is a hit, playing a stream is a grab, and [Check Availability on Usenet](setting:usenet_auto_check_title) is one grab per checked stream. With a free tier keep it Off or at 3.
 - When an indexer refuses an NZB with "too many requests" (HTTP 429), Nuvio doesn't ask it again until the time it gives (5 minutes, at most a day).
 - Limits reset at a time each indexer sets (often midnight UTC).

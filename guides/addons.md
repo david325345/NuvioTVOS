@@ -3,10 +3,10 @@
 Nuvio gets its catalogs, streams and subtitles from Stremio add-ons and from plugins. Where: Settings › Integrations › Add-ons (the Manage button on its card).
 
 ## Add a Stremio add-on
+1. Get the add-on's install link from its website. It ends in `manifest.json` or starts with `stremio://`. If the add-on has a configuration page (debrid key, languages, quality), configure it there first: the link then holds your choices.
 
 ![Settings › Integrations › Add-ons › Add-on URL](images/integrations-add-ons-add-ons-add-on-url.jpg)
 
-1. Get the add-on's install link from its website. It ends in `manifest.json` or starts with `stremio://`. If the add-on has a configuration page (debrid key, languages, quality), configure it there first: the link then holds your choices.
 2. On the Apple TV: Settings › Integrations › Add-ons › [Add-on URL](setting:tvos_settings_add_on_url), enter the link and add it. An iPhone near the Apple TV offers to type for it, so you can paste the link there. [Add-on Name (Optional)](setting:tvos_settings_add_on_name_optional) gives it your own title (e.g. AIOStreams 4K).
 3. Add-ons sync with your Nuvio account, so other devices signed in to the same profile get them too. [Refresh Add-ons](setting:tvos_settings_refresh_addons) reloads them from the account without clearing caches.
 In the list, each add-on can be turned on or off, moved up or down (the order matters for catalogs and sorting), renamed ([Rename Add-on](setting:tvos_settings_rename_addon)) and removed. A profile set to use the primary profile's add-ons shows **Using Primary Profile Add-ons** and can't change them.

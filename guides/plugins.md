@@ -3,10 +3,10 @@
 Where: Settings › Integrations › Plugins (the Manage button on its card). Plugins are providers written in JavaScript, the same as Nuvio's plugins on Android. They run on the Apple TV itself: no server needed. They can give streams, subtitles, catalogs, metadata, search and ratings, and Usenet streams for Nuvio's own Usenet player.
 
 ## Add plugins
+1. Get the repository link from the plugin's author: a `manifest.json` link, a GitHub link (a `blob` link is turned into a raw one by itself) or a short code from Nuvio on Android.
 
 ![Settings › Integrations › Plugins › Repository URL](images/integrations-plugins-plugins-repository-url.jpg)
 
-1. Get the repository link from the plugin's author: a `manifest.json` link, a GitHub link (a `blob` link is turned into a raw one by itself) or a short code from Nuvio on Android.
 2. Settings › Integrations › Plugins › [Repository URL](setting:tvos_settings_plugin_repository_url): enter it and add it. An iPhone near the Apple TV offers to type for it, so you can paste.
 3. Turn on [Use Plugins](setting:tvos_settings_plugins_enabled) (one switch for all plugins). Its providers appear under the repository; each can be turned on or off.
 The repository list syncs with your Nuvio account (also with Nuvio on Android and nuvio.tv).
@@ -20,12 +20,15 @@ Select a provider for its buttons:
 
 ## Repository settings
 
-![Settings › Integrations › Plugins › Update Automatically](images/integrations-plugins-plugins-update-automatically.jpg)
+![Settings › Integrations › Plugins › Update Repository](images/integrations-plugins-update-repository.jpg)
 
 - [Update Repository](setting:tvos_settings_plugin_update): download its newest version now. [Update Automatically](setting:tvos_settings_plugins_auto_update): at most once a day, when Nuvio starts.
 - [Developer Mode](setting:tvos_settings_plugin_developer_mode) (per repository): downloads the providers' code again before every search, so changes show without updating.
 - [Providers](setting:tvos_settings_plugin_providers): with many providers, the list folds; select to show them all.
 - [Save to Nuvio Account](setting:tvos_settings_plugins_sync): the providers' settings, API keys and passwords included, kept in this profile of the Nuvio account, so a reinstall or another Apple TV gets them back once the repositories are back. Turning it off removes them from the account.
+
+![Settings › Integrations › Plugins › Set Up from a Computer › Keep the Same Address](images/integrations-plugins-set-up-from-a-computer-keep-the-same-address.jpg)
+
 - [Set Up from a Computer](setting:tvos_settings_plugins_web_setup): a page (QR code and address) for all of the above in a browser on the same network: add repositories, fill in settings, test providers, read logs. [Keep the Same Address](setting:tvos_settings_plugins_web_setup_keep) (bookmark it; give the Apple TV a fixed IP in the router), [New Address](setting:tvos_settings_plugins_web_setup_new_address), [Try Again](setting:tvos_settings_plugins_web_setup_retry).
 
 ## Where plugin results appear
@@ -46,10 +49,10 @@ Notes:
 - Without AIOStreams, or with Through AIOStreams off, the plugin shows directly again. Turning off Use Plugins also empties the Nuvio plugins card.
 
 ## CloudStream plugins
+CloudStream extensions (made for the CloudStream app on Android) also run on the Apple TV.
 
 ![Settings › Integrations › Plugins › Repository URL](images/integrations-plugins-plugins-repository-url.jpg)
 
-CloudStream extensions (made for the CloudStream app on Android) also run on the Apple TV.
 1. Add a CloudStream repository (repo.json or plugins.json) in [Repository URL](setting:tvos_settings_plugin_repository_url), like a plugin repository.
 2. [CloudStream Support](setting:cs3_settings_runtime): a one-time download of about 40 MB (the Java runtime and the engine that run CloudStream extensions). Its state reads Not downloaded, Downloading, Installing, Ready, or Ready · running with the memory used. **Remove** deletes it at the next start of Nuvio.
 3. Turn on an extension: Nuvio downloads it and converts it for Apple TV once for each version (up to a few minutes for big ones); Nuvio waits until it's done (**Cancel and Turn Off** stops it).
