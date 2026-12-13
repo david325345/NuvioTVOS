@@ -32,6 +32,15 @@ struct EAC3Dec3Tests {
             + eac3DependentHeader + [UInt8](repeating: 0, count: 3584 - eac3DependentHeader.count)
     }
 
+    /// The same dependent frame with addbsil 0: addbsi is one byte, its low bit still set,
+    /// and the old index byte 0x10 now belongs to the next field.
+    private static var corePlusOneByteAddbsi: [UInt8] {
+        var dependent = eac3DependentHeader
+        dependent[10] = 0x00
+        return ac3CoreHeader + [UInt8](repeating: 0, count: 2560 - ac3CoreHeader.count)
+            + dependent + [UInt8](repeating: 0, count: 3584 - dependent.count)
+    }
+
     private static var coreOnly: [UInt8] {
         ac3CoreHeader + [UInt8](repeating: 0, count: 2560 - ac3CoreHeader.count)
     }
@@ -99,10 +108,20 @@ struct EAC3Dec3Tests {
     @Test("an AC-3 core with a JOC dependent substream gets Lvh/Rvh and the JOC extension",
           arguments: [true, false])
     func dependentSubstreamJOC(engineFlags: Bool) {
-        // Stock n8.1.3 writes 14 00 0C 0F 02 00: chan_loc 0x000, no TS 103 420 bytes.
+        // Stock n8.1.3 writes 14 00 0C 0F 02 00: chan_loc 0x000, no TS 103 420 bytes. n9.1
+        // fixes chan_loc (f10fdd6310) but still writes no TS 103 420 bytes.
         // chan_loc 0x040 is Lvh/Rvh; 01 10 is flag_ec3_extension_type_a + 16 objects.
         let payload = Self.dec3Payload(packet: Self.corePlusDependent, count: 8, engineFlags: engineFlags)
         #expect(payload == [0x14, 0x00, 0x0C, 0x0F, 0x02, 0x40, 0x01, 0x10])
+    }
+
+    @Test("a one-byte addbsi with its low bit set does not claim the JOC extension",
+          arguments: [true, false])
+    func oneByteAddbsiHasNoExtension(engineFlags: Bool) {
+        // Without the length guard the parser reads the following 0x10 as the index and
+        // the box ends in 01 10, as for the real JOC frame above (FFmpeg PR 24963).
+        let payload = Self.dec3Payload(packet: Self.corePlusOneByteAddbsi, count: 8, engineFlags: engineFlags)
+        #expect(payload == [0x14, 0x00, 0x0C, 0x0F, 0x02, 0x40])
     }
 
     @Test("an AC-3 core alone keeps the short box, no dependent substream and no extension")

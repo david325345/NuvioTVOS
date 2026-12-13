@@ -10,6 +10,10 @@ import AetherLibavutil
 /// for sources with no video track, skipping video decoder/display/HDR/HLS/muxer/loopback. The synchronizer is the
 /// master clock; `seekClock(to:rate:)` anchors it once on the first decoded packet (SoftwarePlaybackHost clock-arming
 /// pattern), then `currentTime` is polled at 4 Hz off the synchronizer.
+///
+/// AE#781: the track's producer comes from the same `SoftwareAudioProducerFactory` as the software host's, so a
+/// TrueHD Atmos or DTS:X track renders into a speaker bed with its heights under `objectAudioRendering`, and an
+/// E-AC-3 JOC track reaches the system's Atmos decoder.
 @MainActor
 final class AudioPlaybackHost {
 
@@ -25,7 +29,7 @@ final class AudioPlaybackHost {
 
     // MARK: - Internals
 
-    private var audioDecoder: AudioDecoder?
+    private var audioDecoder: (any SoftwareAudioProducing)?
     private var audioProcessingSettings = AudioProcessingSettings()
     private var audioOutput: AudioOutput?
     private var demuxer: Demuxer?
@@ -50,6 +54,10 @@ final class AudioPlaybackHost {
     /// its off-main reposition (#254) must not read the `isPlaying` its predecessor cleared.
     private var inFlightSeekResumeIntent = false
 
+    /// AE#1190: whether the seek in flight lands playing, valid only inside a seek window (see
+    /// `SoftwarePlaybackHost.seekLandsPlaying`).
+    var seekLandsPlaying: Bool { inFlightSeekResumeIntent }
+
     /// Guards playing/stop flags: read on demux thread every iteration, written on main actor.
     private let flagsLock = NSLock()
     nonisolated(unsafe) private var _isPlaying: Bool = false
@@ -63,7 +71,12 @@ final class AudioPlaybackHost {
     /// 250 ms mirror of currentTimeSeconds into published currentTime (matches SoftwarePlaybackHost).
     private var timeTimer: AnyCancellable?
 
-    private var lastRate: Float = 1.0
+    /// The speed the clock runs at. Locked because the demux loop reads it when it arms the clock.
+    nonisolated(unsafe) private var _lastRate: Float = 1.0
+    nonisolated private var lastRate: Float {
+        get { flagsLock.lock(); defer { flagsLock.unlock() }; return _lastRate }
+        set { flagsLock.lock(); _lastRate = newValue; flagsLock.unlock() }
+    }
 
     /// Source-position seconds the host opened at; the demux loop resolves the master clock's anchor from it
     /// and the first decoded sample's PTS (`clockAnchor`). `.zero` on cold start, resume offset on a
@@ -157,7 +170,7 @@ final class AudioPlaybackHost {
 
     func setAudioProcessing(_ settings: AudioProcessingSettings) {
         audioProcessingSettings = settings
-        audioDecoder?.setAudioProcessing(settings)
+        (audioDecoder as? AudioDecoder)?.setAudioProcessing(settings)
     }
 
     // MARK: - Load
@@ -167,6 +180,11 @@ final class AudioPlaybackHost {
         startPosition: Double?,
         audioSourceStreamIndex: Int32?
     ) async throws {
+        if stopRequested {
+            dem.markClosed()
+            BlockingWork.detached { dem.close() }
+            throw CancellationError()
+        }
         self.demuxer = dem
         self.duration = dem.duration
 
@@ -182,19 +200,37 @@ final class AudioPlaybackHost {
             category: .swPlayback
         )
 
-        let aDec = AudioDecoder()
-        aDec.shaping = audioShaping
-        aDec.normalizationGainDB = normalizationGainDB
-        try aDec.open(stream: aStream)
-        aDec.setAudioProcessing(audioProcessingSettings)
-        self.audioDecoder = aDec
+        // The peeks behind an Atmos route read the head of the file, so this runs before the resume seek.
+        let made = try await SoftwareAudioProducerFactory(
+            objectAudioRendering: objectAudioRendering,
+            rendersDTSXObjectAudio: rendersDTSXObjectAudio,
+            audioShaping: audioShaping,
+            audioBridgeMode: audioBridgeMode,
+            normalizationGainDB: normalizationGainDB,
+            dualLayerRoute: false,
+            audioProcessingSettings: audioProcessingSettings,
+            logPrefix: "[AudioHost]",
+            isStopped: { [weak self] in self?.stopRequested ?? true },
+            atmosPrimerWait: atmosPrimerWait
+        ).make(demuxer: dem, streamIndex: resolvedAudioIdx, isLive: false)
+        // A stop() can land on the suspensions above. It closed the demuxer, not the new producer.
+        guard !stopRequested else {
+            made.producer.close()
+            return
+        }
+        self.audioDecoder = made.producer
+        self.audioRoute = made.route
+        self.audioRouteTakesAtmosActivator = made.route.takesAtmosOutputActivator(
+            decodesWidePCM: WidePCMLayout.decodesWide(aStream.pointee.codecpar, shaping: audioShaping, mode: audioBridgeMode))
         self.audioStreamIndex = resolvedAudioIdx
         self.audioOutput = AudioOutput()
         self.audioOutput?.volume = volume
 
         if let start = startPosition, start.isFinite, start > 0 {
-            // #254: same off-main, deadline-bounded reposition the transport seek uses. Also load()'s
-            // only suspension point, so the only place a stop() can land mid-load.
+            // #254: same off-main, deadline-bounded reposition the transport seek uses. One of several
+            // suspension points in load() (the producer's peeks and the primer wait are others), and a
+            // stop() during any of them closes the demuxer: nothing reads `dem` or `aStream` after one
+            // without the stop check.
             _ = await dem.seekBounded(to: start, timeout: Self.seekBudgetSeconds, on: seekQueue)
             guard !stopRequested else { return }
             initialClockTime = CMTime(seconds: start, preferredTimescale: 90000)
@@ -202,6 +238,9 @@ final class AudioPlaybackHost {
         } else {
             initialClockTime = .zero
         }
+        // Only the compressed E-AC-3 JOC route waits here; the first enqueue is after load().
+        await SoftwarePlaybackHost.awaitAtmosPrimer(for: made.route, wait: atmosPrimerWait)
+        guard !stopRequested else { return }
 
         startTimeUpdates()
         isReady = true
@@ -211,6 +250,7 @@ final class AudioPlaybackHost {
     // MARK: - Transport
 
     func play() {
+        audioOutput?.setPlaybackEnabled(true)
         // Resume the synchronizer a pause() froze (rate 0). Guarded on demuxLoopStarted so a pause() before
         // first play() doesn't eager-start the un-anchored synchronizer (would tick the clock through spin-up
         // and drop the first samples; clock is armed off the first decoded sample).
@@ -224,7 +264,9 @@ final class AudioPlaybackHost {
         ) {
         case .resumeHostPause:
             pausedByHost = false
-            if demuxLoopStarted {
+            // Armed, not just started: a pause and play before the first sample would otherwise start
+            // the un-anchored synchronizer (#107). The arm starts it at lastRate itself.
+            if clockArmed {
                 audioOutput?.setRate(lastRate)
             }
         case .restartStalledClock:
@@ -262,6 +304,7 @@ final class AudioPlaybackHost {
     }
 
     var clockRateForTesting: Float? { audioOutput?.rate }
+    var resumeRateForTesting: Float { lastRate }
     var clockSecondsForTesting: Double? { audioOutput?.currentTimeSeconds }
     var isClockArmedForTesting: Bool { clockArmed }
     var sessionZeroForTesting: Double { sessionZeroSeconds }
@@ -269,7 +312,10 @@ final class AudioPlaybackHost {
     #endif
 
     func pause() {
-        audioOutput?.pause()
+        // Stops the clock, and also covers the moment before it arms. The demux loop can be between
+        // reading the rate and arming, and a disabled output arms at 0 instead of starting a clock
+        // this pause meant to stop.
+        audioOutput?.setPlaybackEnabled(false)
         pausedByHost = true
         rate = 0
         isPlaying = false
@@ -283,8 +329,13 @@ final class AudioPlaybackHost {
             return
         }
         lastRate = newRate
-        audioOutput?.setRate(newRate)
         rate = newRate
+        // Never rate-change the un-anchored synchronizer (#107 on the software host). The arming
+        // seekClock reads lastRate, and the correction after it covers a rate that lands in between.
+        // A paused or ended session keeps the rate for the next play() and does not start (#730).
+        if clockArmed, isPlaying {
+            audioOutput?.setRate(newRate)
+        }
     }
 
     func setResumeRate(_ rate: Float) {
@@ -359,6 +410,12 @@ final class AudioPlaybackHost {
     }
 
     func stop() {
+        let held = stopDetachingDemuxer()
+        held?.close()
+    }
+
+    func stopDetachingDemuxer() -> Demuxer? {
+        demuxer?.markClosed()
         stopRequested = true
         isPlaying = false
         seekInFlight = false
@@ -369,15 +426,34 @@ final class AudioPlaybackHost {
         audioOutput = nil
         audioDecoder?.close()
         audioDecoder = nil
-        demuxer?.close()
+        let heldDemuxer = demuxer
         demuxer = nil
 
         isReady = false
+        return heldDemuxer
     }
+
+    /// From `LoadOptions.objectAudioRendering` (AE#781): how a TrueHD Atmos, DTS:X or E-AC-3 JOC
+    /// track is delivered. `.off` keeps the PCM decode every audio-only session had.
+    var objectAudioRendering: ObjectAudioRendering = .off
+    /// From `LoadOptions.rendersDTSXObjectAudio`: false keeps DTS on the PCM decode (AE#1060).
+    var rendersDTSXObjectAudio = true
+    /// The route the session's track took, `.pcm` until a load picked one.
+    private(set) var audioRoute: SoftwareAtmosRoute = .pcm
+    /// The route needs `AtmosOutputActivator` on tvOS (`SoftwareAtmosRoute.takesAtmosOutputActivator`).
+    private(set) var audioRouteTakesAtmosActivator = false
+    /// `LiveTelemetry.objectAudio` for a rendered bed, nil on every other route.
+    var objectAudioActivity: ObjectAudioActivity? { audioDecoder?.objectAudioActivity }
+    /// How the host waits for the Atmos decoder registration. Replaced by tests.
+    var atmosPrimerWait: @MainActor () async -> Void = { await AtmosDecoderPrimer.shared.ensurePrimed() }
 
     /// #660: held here, not only on the output, because the engine sets it before `load()` builds one.
     /// AE#923: the host's audio shaping, handed to the decoder when the session opens.
     var audioShaping = AudioShaping()
+
+    /// From `LoadOptions.audioBridgeMode`: a 7.1.4 or 9.1.6 PCM bed plays at full width only under
+    /// `.lossless` (`WidePCMLayout`).
+    var audioBridgeMode: AudioBridgeMode = .surroundCompat
 
     /// Sodalite#242: the track's loudness correction in dB, nil for none. Live: reaches the running
     /// decoder, which ramps to it over one buffer.
@@ -390,6 +466,12 @@ final class AudioPlaybackHost {
 
     var normalizationReport: NormalizationGainReport? {
         let stats = normalizationStatistics
+        if let decoder = audioDecoder, !decoder.appliesNormalization {
+            guard let requested = normalizationGainDB.map(NormalizationGainProcessor.clampedGainDB) else { return nil }
+            return NormalizationGainReport(requestedDB: requested, appliedDB: 0, host: .ffmpeg, stage: .none,
+                                           note: "the gain arrived after the track took an E-AC-3 Atmos route, "
+                                               + "which no engine stage applies it on")
+        }
         guard let requested = normalizationGainDB.map(NormalizationGainProcessor.clampedGainDB) else {
             // Cleared mid-session: the stage ran and stays at 0 dB.
             guard stats != nil else { return nil }
@@ -413,16 +495,18 @@ final class AudioPlaybackHost {
         let aIdx = audioStreamIndex
         let condition = demuxCondition
         let initialClock = initialClockTime
-        let initialRate = lastRate
+        // Read when the clock arms, not when the loop starts: a host setRate between play() and the
+        // first decoded sample is the speed the clock has to start at (same rule as the software host).
+        let armingRate: @Sendable () -> Float = { [weak self] in self?.lastRate ?? 1.0 }
         let getIsPlaying: @Sendable () -> Bool = { [weak self] in self?.isPlaying ?? false }
         let getStopRequested: @Sendable () -> Bool = { [weak self] in self?.stopRequested ?? true }
         let getClockArmed: @Sendable () -> Bool = { [weak self] in self?.clockArmed ?? true }
-        let setClockArmed: @Sendable () -> Void = { [weak self] in self?.clockArmed = true }
+        let setClockArmed = makeClockArmCallback(audioOutput: aOut)
         let getSeekGeneration: @Sendable () -> UInt64 = { [weak self] in self?.seekGeneration ?? 0 }
         let onClockAnchored: @Sendable (Double) -> Void = { [weak self] zero in self?.sessionZeroSeconds = zero }
-        let onError: @Sendable (String) -> Void = { [weak self] msg in
+        let onError: @Sendable (String, PlaybackErrorKind?) -> Void = { [weak self] msg, kind in
             Task { @MainActor [weak self] in
-                self?.failure = PlaybackErrorInfo(kind: .audioSessionFailed, message: msg)
+                self?.failure = PlaybackErrorInfo(kind: kind ?? .audioSessionFailed, message: msg)
             }
         }
         let onEnd: @Sendable (UInt64, Double) -> Void = { [weak self] generation, lastEnqueuedEnd in
@@ -442,7 +526,7 @@ final class AudioPlaybackHost {
                 audioStreamIndex: aIdx,
                 condition: condition,
                 initialClockTime: initialClock,
-                initialRate: initialRate,
+                armingRate: armingRate,
                 isPlaying: getIsPlaying,
                 stopRequested: getStopRequested,
                 clockArmed: getClockArmed,
@@ -455,23 +539,47 @@ final class AudioPlaybackHost {
         }
     }
 
+    /// Latches the clock armed for the demux loop and reconciles the transport on the main actor.
+    ///
+    /// The loop reads the rate, arms the clock and latches a statement later, while `setRate` and
+    /// `pause()` only touch a clock they find armed. A call landing between the two would be lost
+    /// (AE#1186), so the main actor applies what the transport says now. The revision makes any clock
+    /// command issued after the arm win over this correction. Same shape as the software host's.
+    private func makeClockArmCallback(audioOutput aOut: AudioOutput?) -> @Sendable () -> Void {
+        { [weak self] in
+            guard let self, let aOut else { return }
+            let generation = self.seekGeneration
+            let revision = aOut.clockCommandRevision
+            self.clockArmed = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.audioOutput === aOut, self.seekGeneration == generation else { return }
+                // A short file can reach its end before this runs. It may still play its queued
+                // tail, but an explicit pause before the arm wins.
+                guard self.pausedByHost || (!self.didParkClockAtEnd && !self.didReachEnd) else { return }
+                // `setRate` skips a rate the output already commanded, so an arm that read the
+                // right rate costs nothing here.
+                aOut.setRate(self.isPlaying ? self.lastRate : 0, ifRevision: revision)
+            }
+        }
+    }
+
     /// Audio-only demux loop: reads packets, decodes audio, enqueues CMSampleBuffers, anchors the clock once on
     /// the first decoded packet. Non-audio discarded; EOF flushes decoder and signals end.
     nonisolated private static func runDemuxLoop(
         demuxer: Demuxer,
-        audioDecoder: AudioDecoder?,
+        audioDecoder: (any SoftwareAudioProducing)?,
         audioOutput: AudioOutput?,
         audioStreamIndex: Int32,
         condition: NSCondition,
         initialClockTime: CMTime,
-        initialRate: Float,
+        armingRate: @Sendable () -> Float,
         isPlaying: @Sendable () -> Bool,
         stopRequested: @Sendable () -> Bool,
         clockArmed: @Sendable () -> Bool,
         armClock: @Sendable () -> Void,
         onClockAnchored: @Sendable (Double) -> Void,
         seekGeneration: @Sendable () -> UInt64,
-        onError: @Sendable (String) -> Void,
+        onError: @Sendable (String, PlaybackErrorKind?) -> Void,
         onEnd: @Sendable (UInt64, Double) -> Void
     ) {
         // Clock-armed latch is SHARED with the host: anchor the clock exactly once on the first decoded packet.
@@ -524,6 +632,9 @@ final class AudioPlaybackHost {
             // Audit DEC-106: read before the packet, so a flush landing anywhere after this retires every
             // buffer decided on below, inside `enqueue`, where the comparison is atomic with the enqueue.
             let epochBeforeRead = audioOutput?.epoch ?? 0
+            // The same for the producer: the APAC one anchors a whole run on the packet it takes first,
+            // so a packet read before a seek's flush must not reach it after (AE#492 for audio).
+            let feedEpochBeforeRead = audioDecoder?.feedEpoch ?? 0
             let packet: UnsafeMutablePointer<AVPacket>?
             do {
                 packet = try demuxer.readPacket()
@@ -532,7 +643,7 @@ final class AudioPlaybackHost {
                 // stop arriving, not a playback failure.
                 if stopRequested() { return false }
                 EngineLog.emit("[AudioHost] demux read failed: \(error)", category: .swPlayback)
-                onError("Playback error: \(error.localizedDescription)")
+                onError("Playback error: \(error.localizedDescription)", PlaybackErrorKind.decryptionKind(of: error))
                 return false
             }
 
@@ -543,7 +654,7 @@ final class AudioPlaybackHost {
                 if let aDec = audioDecoder, let aOut = audioOutput,
                    seekGeneration() == seenSeekGeneration {
                     // Audit DEC-2: a seek's flush can land inside the drain, as in `decode` below.
-                    let drained = aDec.drain()
+                    let drained = aDec.endOfStream()
                     let tail = seekGeneration() == seenSeekGeneration ? drained : []
                     var tailAccepted = true
                     for buf in tail {
@@ -591,7 +702,7 @@ final class AudioPlaybackHost {
 
             if packet.pointee.stream_index == audioStreamIndex,
                let aDec = audioDecoder, let aOut = audioOutput {
-                let buffers = aDec.decode(packet: packet)
+                let buffers = aDec.decode(packet: packet, epoch: feedEpochBeforeRead)
                 // Audit DEC-2 (the AE#491 rule on the audio-only host): the seek's flush can land
                 // inside `decode`, so the buffers are checked out again.
                 if seekGeneration() != seenSeekGeneration {
@@ -626,7 +737,7 @@ final class AudioPlaybackHost {
                         // Before the clock moves, so no tick can publish the raw position in between.
                         onClockAnchored(resolved.sessionZeroSeconds)
                     }
-                    aOut.seekClock(to: resolved.anchor, rate: initialRate)
+                    aOut.seekClock(to: resolved.anchor, rate: armingRate())
                     armClock()
                 }
             }

@@ -552,7 +552,7 @@ struct NetflixSearchView: View {
               !isFullScreenOverlayPresented,
               !discoverOverlayTransitionActive,
               viewModel.hasQuery,
-              !viewModel.isLoading,
+              !isShowingBlockingLoading,
               viewModel.error == nil,
               detectedKeyboardMode == .grid || !searchPresented,
               let presentationGeneration = pendingOverlayLeftPressPresentationGeneration,
@@ -604,7 +604,7 @@ struct NetflixSearchView: View {
               !isFullScreenOverlayPresented,
               !discoverOverlayTransitionActive,
               viewModel.hasQuery,
-              !viewModel.isLoading,
+              !isShowingBlockingLoading,
               viewModel.error == nil,
               detectedKeyboardMode == .grid || !searchPresented,
               pendingOverlayLeftPressPresentationGeneration == snapshot.presentationGeneration || completedOverlayLeftPressPresentationGeneration == snapshot.presentationGeneration,
@@ -767,7 +767,7 @@ struct NetflixSearchView: View {
               overlayRestoreItemID == nil,
               !overlayFocusRestorationActive,
               !discoverOverlayTransitionActive,
-              !viewModel.isLoading,
+              !isShowingBlockingLoading,
               viewModel.error == nil,
               let firstResultID = visibleResults.first?.id else { return }
 
@@ -789,7 +789,7 @@ struct NetflixSearchView: View {
                   overlayRestoreItemID == nil,
                   !overlayFocusRestorationActive,
                   !discoverOverlayTransitionActive,
-                  !viewModel.isLoading,
+                  !isShowingBlockingLoading,
                   viewModel.error == nil,
                   visibleResults.first?.id == firstResultID else { return }
             focusedTypeFilterID = nil
@@ -828,6 +828,12 @@ struct NetflixSearchView: View {
 
             Spacer()
 
+            if viewModel.isLoading && !visibleResults.isEmpty {
+                ProgressView()
+                    .scaleEffect(0.85)
+                    .tint(.white.opacity(0.6))
+            }
+
             if !visibleResults.isEmpty {
                 Text(resultsCountLabel)
                     .font(.system(size: 22, weight: .medium))
@@ -858,6 +864,10 @@ struct NetflixSearchView: View {
         return viewModel.results.filter { !ContentReleasePolicy.isUnreleased($0) }
     }
 
+    private var isShowingBlockingLoading: Bool {
+        viewModel.isLoading && visibleResults.isEmpty
+    }
+
     private var visibleResultIDs: [String] { visibleResults.map(\.id) }
 
     private var resultsCountLabel: String {
@@ -870,13 +880,13 @@ struct NetflixSearchView: View {
 
     @ViewBuilder
     private var gridResultsBody: some View {
-        if viewModel.isLoading {
+        if isShowingBlockingLoading {
             centeredState {
                 ProgressView()
                     .scaleEffect(1.6)
                     .tint(.white)
             }
-        } else if let error = viewModel.error {
+        } else if let error = viewModel.error, visibleResults.isEmpty {
             centeredState {
                 messageState(icon: "wifi.exclamationmark", title: error)
             }
@@ -896,13 +906,13 @@ struct NetflixSearchView: View {
 
     @ViewBuilder
     private var resultsBody: some View {
-        if viewModel.isLoading {
+        if isShowingBlockingLoading {
             centeredState {
                 ProgressView()
                     .scaleEffect(1.6)
                     .tint(.white)
             }
-        } else if let error = viewModel.error {
+        } else if let error = viewModel.error, visibleResults.isEmpty {
             centeredState {
                 messageState(icon: "wifi.exclamationmark", title: error)
             }
@@ -1116,40 +1126,42 @@ struct NetflixSearchView: View {
                 .foregroundColor(.white.opacity(0.8))
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(viewModel.recentSearches, id: \.self) { term in
-                        GlassChip(
-                            title: term,
-                            isSelected: false,
-                            leadingSystemImage: "clock.arrow.circlepath",
-                            externalFocus: $focusedRecentSearchID,
-                            focusValue: "recent:\(term)"
-                        ) {
-                            viewModel.applyRecent(term)
+                GlassControlsContainer(spacing: 6) {
+                    HStack(spacing: 12) {
+                        ForEach(viewModel.recentSearches, id: \.self) { term in
+                            GlassChip(
+                                title: term,
+                                isSelected: false,
+                                leadingSystemImage: "clock.arrow.circlepath",
+                                externalFocus: $focusedRecentSearchID,
+                                focusValue: "recent:\(term)"
+                            ) {
+                                viewModel.applyRecent(term)
+                            }
                         }
-                    }
 
-                    Button { viewModel.clearRecent() } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "trash")
-                            Text(L10n.string("action_clear", fallback: "Clear"))
+                        Button { viewModel.clearRecent() } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "trash")
+                                Text(L10n.string("action_clear", fallback: "Clear"))
+                            }
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundColor(clearRecentFocused ? .black : .white.opacity(0.85))
+                            .padding(.horizontal, 22)
+                            .frame(height: 50)
+                            .modifier(GlassChipBackground(filled: clearRecentFocused))
                         }
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(clearRecentFocused ? .black : .white.opacity(0.85))
-                        .padding(.horizontal, 22)
-                        .frame(height: 50)
-                        .modifier(GlassChipBackground(filled: clearRecentFocused))
+                        .buttonStyle(PosterCardButtonStyle())
+                        .focused($clearRecentFocused)
+                        .modifier(ExternalFocusBinding(binding: $focusedRecentSearchID, id: "recent:clear"))
+                        .focusEffectDisabledIfAvailable()
+                        .scaleEffect(clearRecentFocused ? 1.06 : 1.0)
+                        .animation(.easeOut(duration: 0.14), value: clearRecentFocused)
                     }
-                    .buttonStyle(PosterCardButtonStyle())
-                    .focused($clearRecentFocused)
-                    .modifier(ExternalFocusBinding(binding: $focusedRecentSearchID, id: "recent:clear"))
-                    .focusEffectDisabledIfAvailable()
-                    .scaleEffect(clearRecentFocused ? 1.06 : 1.0)
-                    .animation(.easeOut(duration: 0.14), value: clearRecentFocused)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 4)
+                    .padding(.trailing, 80)
                 }
-                .padding(.vertical, 8)
-                .padding(.horizontal, 4)
-                .padding(.trailing, 80)
             }
             .scrollClipDisabledIfAvailable()
         }

@@ -41,6 +41,23 @@ Nuvio plays AIOStreams' Usenet results itself, with its own Usenet player, from 
 - **Tamtaro's template**: in its Services step tick your Usenet service (NNTP / Stremio NNTP) under Usenet.
 - **Other Usenet services in AIOStreams**: TorBox (Pro plan) downloads the release on TorBox's servers and plays it from there; **NzbDAV, AltMount, StremThru Newz** work when you run them on your own server the Apple TV can reach; **Easynews** plays straight from Easynews. The **AIOStreams** service (AIOStreams' own Usenet engine) does not work inside Nuvio: use NNTP instead.
 
+### Nuvio plugins in AIOStreams (Usenet Direct and others)
+Nuvio's own plugins (Usenet Direct, NimeToDex NZB, scrapers…) can be AIOStreams add-ons too, so AIOStreams filters, sorts and formats their streams with everything else. Three switches, in this order:
+1. **In Nuvio: Settings › Integrations › Plugins › Use Plugins** on. This is the master switch: with it off no plugin runs, and the Nuvio plugins card in AIOStreams stays empty. Add the plugin's repository there (Repository URL) and turn the provider on.
+2. **In the plugin: its Settings › Through AIOStreams** on (Settings › Integrations › Plugins › the provider). Fill in its own settings too (Usenet Direct: the indexer API keys) and **Verify**.
+3. **In AIOStreams' configuration page: Addons › Marketplace › Nuvio plugins**, add the card once and save. It makes one add-on per plugin set Through AIOStreams, with the plugin's name (timeout 20 s by default: raise it for slow plugins).
+Then, while AIOStreams runs with its add-on on, those plugins show only inside AIOStreams' results, not twice.
+
+**Usenet from a plugin through AIOStreams** (Usenet Direct, NimeToDex NZB): the plugin's NZB links pass through AIOStreams as Usenet streams and Nuvio plays them with your own provider from Settings › Integrations › Usenet. For this route you don't need Newznab add-ons in AIOStreams: the plugin searches the indexers itself. Two ways to get Usenet into AIOStreams, side by side:
+
+| | Newznab add-ons in AIOStreams | Usenet Direct plugin through the card |
+|---|---|---|
+| Who searches the indexers | AIOStreams | the plugin |
+| Indexer keys entered in | AIOStreams (Newznab, once per indexer) | the plugin's Settings in Nuvio |
+| NNTP service in AIOStreams | needed | not needed |
+| Priorities to save API limits | no | yes (see the usenet-direct guide) |
+| Provider (Eweka, Newshosting…) | Settings › Integrations › Usenet in Nuvio, both ways | |
+
 ### Settings in the AIOStreams window
 - [Start AIOStreams](setting:tvos_settings_aiostreams_start_title): starts it (shown while it isn't running). The first start downloads and unpacks AIOStreams; it then runs until Nuvio is closed.
 - [Start with Nuvio](setting:tvos_settings_aiostreams_auto_start_title): runs AIOStreams whenever Nuvio runs. Otherwise select Start AIOStreams after each start of Nuvio.
@@ -82,6 +99,12 @@ AIOStreams 2.39 and newer: on **Home**, the templates' **Import a template** but
 ## A hosted AIOStreams
 1. Open the instance's configuration page in a browser (an address ending in `/stremio/configure`) and configure it the same way.
 2. Copy the add-on's link (it ends in `manifest.json`) from **Install › Stremio** (older versions: **Save & Install** › **Install** › **Copy URL**).
+
+![Settings › Integrations › Add-ons › Add-on URL](images/integrations-add-ons-add-ons-add-on-url.jpg)
+
 3. On the Apple TV: Settings › Integrations › Add-ons › [Add-on URL](setting:tvos_settings_add_on_url), enter the link (an iPhone near the Apple TV offers to type for it, so you can paste) and add it. **Add-on Name** is optional.
+
+![Settings › Playback › Source Filters & Sorting › Preserve Addon Results & Order](images/playback-source-filters-sorting-preserve-addon-results-order.jpg)
+
 4. Optional: Settings › Playback › Source Filters & Sorting › [Preserve Addon Results & Order](setting:tvos_settings_preserve_addon_order) shows AIOStreams' results in its own order, without Nuvio's filtering.
 With a public instance and Usenet, the search comes from the instance's address and the NZB download from yours; see Why built in is better.

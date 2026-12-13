@@ -96,6 +96,18 @@ enum CardSizeOption: String, CaseIterable, Identifiable {
     }
 }
 
+/// Shared Apple G2 (continuous curvature) panel corner radii across modals, sheets, and compact overlays.
+enum AppPanelStyle {
+    /// Primary floating panels, modal sheets, side panels, and settings/IPTV groups (`style: .continuous`).
+    static let outerCornerRadius: CGFloat = 32
+    /// Compact floating HUD banners, secondary cards, and nested group items (`style: .continuous`).
+    static let compactCornerRadius: CGFloat = 24
+
+    static func shape(_ cornerRadius: CGFloat = outerCornerRadius) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    }
+}
+
 /// Global card styling resolver
 enum AppCardStyle {
     static let defaultCornerRadiusRaw = CardCornerRadiusOption.classic.rawValue
@@ -261,6 +273,7 @@ struct PosterCard: View {
     let onClick: () -> Void
 
     @Environment(\.cardAppearance) private var cardAppearance
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private var customPosterURLPattern: String { cardAppearance.customPosterURLPattern }
     private var customPosterEnabledScreens: String { cardAppearance.customPosterEnabledScreens }
     private var cardCornerRadiusSetting: String { cardAppearance.cardCornerRadius }
@@ -726,7 +739,15 @@ struct PosterCard: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .background {
-                    if liquidGlassCards {
+                    if reduceTransparency {
+                        // Solid, so the poster doesn't show through: black under the fill.
+                        RoundedRectangle(cornerRadius: badgeRadius, style: .continuous)
+                            .fill(Color.black)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: badgeRadius, style: .continuous)
+                                    .fill(continueBadgeFill)
+                            )
+                    } else if liquidGlassCards {
                         RoundedRectangle(cornerRadius: badgeRadius, style: .continuous)
                             .fill(continueBadgeFill.opacity(0.75))
                             .modifier(
@@ -794,7 +815,7 @@ struct PosterCard: View {
                 .font(.system(size: 20, weight: .bold))
                 .foregroundColor(.white)
                 .padding(9)
-                .background(Circle().fill(Color.black.opacity(0.62)))
+                .background(Circle().fill(Color.black.opacity(reduceTransparency ? 1 : 0.62)))
                 .padding(.trailing, 22)
                 .padding(.bottom, continueProgress != nil && !continueIsUpNext ? 32 : 16)
                 .frame(width: cardWidth, height: cardHeight, alignment: .bottomTrailing)
@@ -2060,10 +2081,6 @@ struct LiquidGlassSurface: ViewModifier {
             #if os(tvOS)
             if #available(tvOS 26.0, *), AppleTVCapability.current.supportsLiquidGlass {
                 content
-                    .background(
-                        Color.white.opacity(prominent ? 0.16 : 0.08),
-                        in: shape
-                    )
                     .glassEffect(.regular, in: shape)
             } else {
                 content
@@ -2125,10 +2142,9 @@ struct LiquidGlassCardModifier: ViewModifier {
     private var cardFill: some View {
         #if os(tvOS)
         if isFocused {
-            if #available(tvOS 26.0, *) {
+            if #available(tvOS 26.0, *), AppleTVCapability.current.supportsLiquidGlass {
                 if glassSettled {
-                    shape
-                        .fill(Color.white.opacity(0.16))
+                    Color.clear
                         .glassEffect(.regular, in: shape)
                 } else {
                     shape.fill(Color.white.opacity(0.16))

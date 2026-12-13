@@ -131,6 +131,10 @@ final class CollectionHomeModel: ObservableObject {
     private var pageTasks: [String: Task<Void, Never>] = [:]
     private var sourcesByRow: [String: NuvioCollectionSource] = [:]
     private var sourceErrors: [String: String] = [:]
+    /// Installed add-on catalog names, so a row/folder titled only by its
+    /// `catalogId` resolves to the catalogue's display name (as the grid
+    /// browser does via `loadAddonCatalogNames`).
+    private var installedAddonCatalogs: [AddonCatalogOption] = []
     private var lastInputSignature: String?
     private var rowOrder: [String: Int] = [:]
     private var logoPrefetchTasks: [String: Task<Void, Never>] = [:]
@@ -143,6 +147,37 @@ final class CollectionHomeModel: ObservableObject {
     init(destination: CollectionHomeDestination, repository: CatalogRepository) {
         self.destination = destination
         self.repository = repository
+    }
+
+    struct PaginationResult: Equatable {
+        let displayItems: [NuvioMeta]
+        let nextCursor: Int
+        let hasMore: Bool
+    }
+
+    nonisolated static func calculatePagination(
+        page: CatalogPage,
+        source: NuvioCollectionSource,
+        requestedCursor: Int,
+        pageSize: Int = 40
+    ) -> PaginationResult {
+        if source.normalizedProvider == "addon" {
+            let consumedCount = min(page.items.count, pageSize)
+            let displayItems = Array(page.items.prefix(pageSize))
+            let nextCursor = requestedCursor + consumedCount
+            let hasMore = !page.items.isEmpty && (page.hasMore || page.items.count > pageSize)
+            return PaginationResult(
+                displayItems: displayItems,
+                nextCursor: nextCursor,
+                hasMore: hasMore
+            )
+        } else {
+            return PaginationResult(
+                displayItems: page.items,
+                nextCursor: page.nextSkip ?? requestedCursor,
+                hasMore: !page.items.isEmpty && page.hasMore
+            )
+        }
     }
 
     func cancel() {
@@ -191,8 +226,11 @@ final class CollectionHomeModel: ObservableObject {
         ].joined(separator: "|")
     }
 
-    /// Requests are sequential: no inactive platform fan-out and at most one
-    /// initial catalog request at a time. Publish in configured source order.
+    /// Distinct hosts/providers load concurrently (up to 3 lanes), while
+    /// catalogs sharing a host/provider stay serial to avoid rate-limit bursts.
+    /// Transient failures get one automatic retry pass before surfacing in
+    /// `failures`. Seeds placeholder rows immediately so Home-style skeleton
+    /// strips render while catalogs stream in, then finalizes in source order.
     func load(identity: TVHomeContentIdentity, force: Bool) async -> String? {
         let signature = inputSignature
         if !force, store.isLoaded(for: identity), sourceErrors.isEmpty,
@@ -210,43 +248,145 @@ final class CollectionHomeModel: ObservableObject {
             repository: repository,
             settings: ProfileSettings.store(for: destination.id.profileID)
         )
-        var rows: [TVHomeSection] = []
+        let indexedSources = Array(destination.folder.sources.enumerated())
+        guard !indexedSources.isEmpty else {
+            sourcesByRow = [:]
+            rowOrder = [:]
+            sourceErrors = [:]
+            lastInputSignature = signature
+            store.sections = []
+            store.hero = nil
+            store.finishLoad(token, for: identity)
+            return L10n.string("collection_folder_empty", fallback: "No titles found in this folder")
+        }
+
         var rowSources: [String: NuvioCollectionSource] = [:]
-        var errors: [String: String] = [:]
         var order: [String: Int] = [:]
-        for (index, source) in destination.folder.sources.enumerated() {
-            guard isCurrent(expected) else {
-                store.cancelLoad(token, for: identity)
-                return nil
-            }
+        for (index, source) in indexedSources {
             let rowID = "platform:\(destination.id.key):\(index)"
             rowSources[rowID] = source
             order[rowID] = index
-            do {
-                let page = try await resolver.browse(source)
-                guard isCurrent(expected), store.isCurrentLoad(token, for: identity) else {
-                    store.cancelLoad(token, for: identity)
-                    return nil
+        }
+        sourcesByRow = rowSources
+        rowOrder = order
+
+        // Seed Home-style skeleton rows immediately so the user sees the folder's
+        // layout right away instead of a full-screen loading spinner.
+        store.hero = nil
+        store.sections = indexedSources.map { index, source in
+            TVHomeSection(
+                id: "platform:\(destination.id.key):\(index)",
+                title: CollectionSourceResolver.label(for: source, installedCatalogs: installedAddonCatalogs),
+                items: [],
+                isLoadingPlaceholder: true
+            )
+        }
+
+        // Resolve add-on catalog display names before titling any newly arriving rows.
+        if destination.folder.sources.contains(where: {
+            $0.normalizedProvider == "addon"
+                && ($0.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }) {
+            let catalogs = await CinemetaCatalogRepository().availableAddonCatalogs()
+            guard isCurrent(expected), store.isCurrentLoad(token, for: identity) else {
+                store.cancelLoad(token, for: identity)
+                return nil
+            }
+            installedAddonCatalogs = catalogs
+            var updatedPlaceholders = store.sections
+            var didUpdateTitle = false
+            for (index, source) in indexedSources {
+                let rowID = "platform:\(destination.id.key):\(index)"
+                let resolvedTitle = CollectionSourceResolver.label(for: source, installedCatalogs: catalogs)
+                if let sectionIndex = updatedPlaceholders.firstIndex(where: { $0.id == rowID }),
+                   updatedPlaceholders[sectionIndex].title != resolvedTitle {
+                    updatedPlaceholders[sectionIndex] = TVHomeSection(
+                        id: rowID,
+                        title: resolvedTitle,
+                        items: [],
+                        isLoadingPlaceholder: true
+                    )
+                    didUpdateTitle = true
                 }
-                let pagination = CollectionFolderBrowseView.calculatePagination(
+            }
+            if didUpdateTitle {
+                store.sections = updatedPlaceholders
+            }
+        } else {
+            installedAddonCatalogs = []
+        }
+
+        var rows: [TVHomeSection] = []
+        var errors: [String: String] = [:]
+        // Browse sources grouped by host/provider lane so distinct providers run
+        // concurrently while sources sharing a host/provider stay serial, plus an
+        // automatic retry pass for transient failures. Each resolved row swaps
+        // its placeholder in-place as soon as it arrives.
+        let batch = await CollectionSourceResolver.loadBatch(
+            sources: destination.folder.sources,
+            laneForSource: { index, source in
+                await resolver.resolvedConcurrencyLane(for: source, index: index)
+            },
+            fetch: { _, source in
+                try await resolver.browse(source)
+            },
+            onPage: { [weak self] index, page in
+                guard let self,
+                      self.isCurrent(expected),
+                      self.store.isCurrentLoad(token, for: identity),
+                      indexedSources.indices.contains(index) else { return }
+                let source = indexedSources[index].element
+                let rowID = "platform:\(self.destination.id.key):\(index)"
+                let pagination = Self.calculatePagination(
                     page: page, source: source, requestedCursor: 0
                 )
                 var row = TVHomeSection(
                     id: rowID,
-                    title: CollectionSourceResolver.label(for: source),
+                    title: CollectionSourceResolver.label(for: source, installedCatalogs: self.installedAddonCatalogs),
                     items: pagination.displayItems,
                     nextSkip: pagination.nextCursor,
                     hasMore: pagination.hasMore
                 )
                 row.isLoadingPlaceholder = false
-                rows.append(row)
-            } catch {
-                guard isCurrent(expected) else {
-                    store.cancelLoad(token, for: identity)
-                    return nil
+                if let sectionIndex = self.store.sections.firstIndex(where: { $0.id == rowID }) {
+                    self.store.sections[sectionIndex] = row
                 }
-                errors[rowID] = L10n.string("catalog_load_failed", fallback: "Catalog failed")
+                if let earliestHero = self.store.sections.lazy
+                    .filter({ !$0.isLoadingPlaceholder })
+                    .flatMap(\.items)
+                    .first,
+                   self.store.hero?.homeTitleIdentity != earliestHero.homeTitleIdentity {
+                    self.store.hero = earliestHero
+                }
+                if !pagination.displayItems.isEmpty {
+                    self.heroMetadataContext = CinemetaCatalogRepository.metadataCacheContext
+                    self.prefetchHeroLogos(rowID: rowID, near: pagination.displayItems.first)
+                }
             }
+        )
+        let pages = batch.pages
+        guard isCurrent(expected), store.isCurrentLoad(token, for: identity) else {
+            store.cancelLoad(token, for: identity)
+            return nil
+        }
+        for (index, source) in indexedSources {
+            let rowID = "platform:\(destination.id.key):\(index)"
+            guard let page = pages[index] else {
+                errors[rowID] = L10n.string("catalog_load_failed", fallback: "Catalog failed")
+                continue
+            }
+            let pagination = Self.calculatePagination(
+                page: page, source: source, requestedCursor: 0
+            )
+            var row = TVHomeSection(
+                id: rowID,
+                title: CollectionSourceResolver.label(for: source, installedCatalogs: installedAddonCatalogs),
+                items: pagination.displayItems,
+                nextSkip: pagination.nextCursor,
+                hasMore: pagination.hasMore
+            )
+            row.isLoadingPlaceholder = false
+            rows.append(row)
         }
         guard isCurrent(expected), store.isCurrentLoad(token, for: identity) else {
             store.cancelLoad(token, for: identity)
@@ -278,7 +418,7 @@ final class CollectionHomeModel: ObservableObject {
         failures = sourceErrors.keys.sorted { (rowOrder[$0] ?? 0) < (rowOrder[$1] ?? 0) }
             .compactMap { id in
                 sourcesByRow[id].map { CollectionHomeFailure(
-                    id: id, title: CollectionSourceResolver.label(for: $0)
+                    id: id, title: CollectionSourceResolver.label(for: $0, installedCatalogs: installedAddonCatalogs)
                 ) }
             }
     }
@@ -420,14 +560,14 @@ final class CollectionHomeModel: ObservableObject {
                     settings: ProfileSettings.store(for: self.destination.id.profileID)
                 ).browse(source, cursor: cursor)
                 guard self.isCurrent(expected), self.lastInputSignature == self.inputSignature else { return }
-                let pagination = CollectionFolderBrowseView.calculatePagination(
+                let pagination = Self.calculatePagination(
                     page: page, source: source, requestedCursor: cursor
                 )
                 if replacingInitialFailure {
                     // A previously failed source takes its original position;
                     // retrying never appends a second occurrence of that row.
                     self.store.sections.append(TVHomeSection(
-                        id: rowID, title: CollectionSourceResolver.label(for: source),
+                        id: rowID, title: CollectionSourceResolver.label(for: source, installedCatalogs: self.installedAddonCatalogs),
                         items: pagination.displayItems, nextSkip: pagination.nextCursor,
                         hasMore: pagination.hasMore
                     ))

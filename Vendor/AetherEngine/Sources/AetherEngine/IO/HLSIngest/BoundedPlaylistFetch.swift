@@ -10,11 +10,20 @@ enum BoundedPlaylistFetch {
 
     /// The body and response of `request`. A non-2xx answer comes back with an empty body: every
     /// caller throws on the status alone, so its body is not worth reading.
-    static func data(for request: URLRequest, session: URLSession, limit: Int) async throws
-        -> (Data, URLResponse)
-    {
+    static func data(
+        for request: URLRequest,
+        session: URLSession,
+        limit: Int,
+        mergesIsolatedCookieJar: Bool = false
+    ) async throws -> (Data, URLResponse) {
         do {
-            return try await BoundedFetch.data(for: request, session: session, limit: limit, role: .hlsPlaylist)
+            return try await BoundedFetch.data(
+                for: request,
+                session: session,
+                limit: limit,
+                role: .hlsPlaylist,
+                mergesIsolatedCookieJar: mergesIsolatedCookieJar
+            )
         } catch let error as BoundedFetch.Exceeded {
             throw HLSIngestError.playlistInvalid(reason: "playlist exceeds \(error.limit) bytes")
         }
@@ -83,10 +92,19 @@ enum BoundedFetch {
 
     /// The body and response of `request`. A non-2xx answer comes back with an empty body, since every
     /// caller decides on the status alone. Throws `Exceeded` for a body over `limit`.
-    static func data(for request: URLRequest, session: URLSession, limit: Int, role: SourceNetworkDiagnostics.Role = .boundedBody) async throws
-        -> (Data, URLResponse)
-    {
-        let delegate = BoundedBodyDelegate(limit: limit, role: role, context: SourceNetworkDiagnostics.context(for: request))
+    static func data(
+        for request: URLRequest,
+        session: URLSession,
+        limit: Int,
+        role: SourceNetworkDiagnostics.Role = .boundedBody,
+        mergesIsolatedCookieJar: Bool = false
+    ) async throws -> (Data, URLResponse) {
+        let delegate = BoundedBodyDelegate(
+            limit: limit,
+            role: role,
+            context: SourceNetworkDiagnostics.context(for: request),
+            mergesIsolatedCookieJar: mergesIsolatedCookieJar
+        )
         defer { withExtendedLifetime(delegate) {} }
         let task = session.dataTask(with: request)
         task.delegate = delegate
@@ -108,6 +126,11 @@ enum BoundedFetch {
         case .failed(let error): throw error
         }
     }
+}
+
+/// The most a declared Content-Length may reserve up front (AE#1257).
+enum BoundedFetchReserve {
+    static let ceiling = 256 * 1024
 }
 
 private final class BoundedBodyDelegate: EngineTLS.RedirectScrubbingDelegate, URLSessionDataDelegate,
@@ -137,10 +160,15 @@ private final class BoundedBodyDelegate: EngineTLS.RedirectScrubbingDelegate, UR
     private var onOutcome: ((Outcome) -> Void)?
     private var landed: Outcome?
 
-    init(limit: Int, role: SourceNetworkDiagnostics.Role, context: SourceNetworkDiagnostics.Context?) {
+    init(
+        limit: Int,
+        role: SourceNetworkDiagnostics.Role,
+        context: SourceNetworkDiagnostics.Context?,
+        mergesIsolatedCookieJar: Bool = false
+    ) {
         self.limit = limit
         trace = .init(role: role, context: context)
-        super.init()
+        super.init(mergesIsolatedCookieJar: mergesIsolatedCookieJar)
     }
 
     func installOutcomeHandler(_ handler: @escaping (Outcome) -> Void) {
@@ -189,7 +217,10 @@ private final class BoundedBodyDelegate: EngineTLS.RedirectScrubbingDelegate, UR
             completionHandler(.cancel)
             return
         }
-        if declared > 0 { buffer.reserveCapacity(Int(min(declared, 8 * 1024 * 1024))) }
+        // AE#1257: the declared length is the server's word, not bytes on hand. Reserving up to 8 MB
+        // from it trapped in reserveCapacity on an IPTV playlist that declared about 8 MB, so only a
+        // small head start is taken and the buffer grows with what actually arrives.
+        if declared > 0 { buffer.reserveCapacity(Int(min(declared, Int64(BoundedFetchReserve.ceiling)))) }
         completionHandler(.allow)
     }
 

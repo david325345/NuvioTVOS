@@ -35,6 +35,13 @@ final class FrameDecodeContext: @unchecked Sendable {
     /// Wall-clock budget of one resident or bounded decode. Tests that hold the source on an I/O
     /// gate widen it, so a slow runner cannot turn a deliberate wait into a deadline miss.
     private let residentBudget: Duration
+    /// `LoadOptions.decryption` of the session this extractor reads for (AE#1180). Nil for a host's
+    /// own extractor, which then refuses an encrypted source rather than decode ciphertext.
+    private let decryption: ClearKeyDecryption?
+    /// Keeps the HDR tone-map graph between stills. A context makes its own and frees the graph in
+    /// `close()`; one handed in at init is shared with other contexts and outlives this one.
+    private let toneMapper: HDRToneMapper
+    private let ownsToneMapper: Bool
     /// Owned only during a controlled one-shot extraction. The ordinary URL and
     /// custom-reader paths retain their existing ownership rules.
     private var boundedReader: IOReader?
@@ -127,6 +134,8 @@ final class FrameDecodeContext: @unchecked Sendable {
     /// chunk returns far sooner; this only bounds a genuinely stalled remote source so
     /// a frozen read cannot pin the FrameExtractor's serial decode queue (issue #27).
     static let stillReadDeadlineSeconds: TimeInterval = 8
+    /// The deadline this context arms. Decode-queue only, like every other field the decode reads.
+    var readDeadlineSeconds = stillReadDeadlineSeconds
 
     /// A still requested more than this many seconds past the demuxer's known duration is treated as
     /// out of range and clamped (see `clampSeekSeconds`). The grace absorbs rounding on a last-frame scrub.
@@ -187,7 +196,8 @@ final class FrameDecodeContext: @unchecked Sendable {
 
     init(url: URL, httpHeaders: [String: String], selectTitleID: Int? = nil,
          discImageHint: Bool = false,
-         allowsHardwareDecode: Bool = true, requestHeaderStore: RequestHeaderStore? = nil) {
+         allowsHardwareDecode: Bool = true, requestHeaderStore: RequestHeaderStore? = nil,
+         decryption: ClearKeyDecryption? = nil) {
         self.url = url
         self.openedHTTPHeaders = httpHeaders
         self.requestHeaderStore = requestHeaderStore
@@ -197,17 +207,21 @@ final class FrameDecodeContext: @unchecked Sendable {
         self.discImageHint = discImageHint
         self.allowsHardwareDecode = allowsHardwareDecode
         self.residentBudget = .milliseconds(750)
+        self.decryption = decryption
+        self.toneMapper = HDRToneMapper()
+        self.ownsToneMapper = true
     }
 
-    init(reader: IOReader, formatHint: String?, allowsHardwareDecode: Bool = false,
-         residentBudget: Duration = .milliseconds(750)) {
+    init(reader: IOReader, formatHint: String?, selectTitleID: Int? = nil,
+         allowsHardwareDecode: Bool = false, residentBudget: Duration = .milliseconds(750),
+         decryption: ClearKeyDecryption? = nil, toneMapper: HDRToneMapper? = nil) {
         // Placeholder; unused when reader != nil (openInternal opens the reader).
         self.url = URL(string: "aether-custom://frame-extractor")!
         self.openedHTTPHeaders = [:]
         self.requestHeaderStore = nil
         self.reader = reader
         self.formatHint = formatHint
-        self.selectTitleID = nil
+        self.selectTitleID = selectTitleID
         self.discImageHint = false
         // DataIOReader is internal and exists for the native segment-cache still path. Recognizing
         // it here keeps both VOD and live FrameExtractor call sites byte-identical and leaves every
@@ -215,6 +229,9 @@ final class FrameDecodeContext: @unchecked Sendable {
         // device trace measured 30 software context opens in 20 seconds over resident H.264 bytes.
         self.allowsHardwareDecode = allowsHardwareDecode || reader is DataIOReader
         self.residentBudget = residentBudget
+        self.decryption = decryption
+        self.toneMapper = toneMapper ?? HDRToneMapper()
+        self.ownsToneMapper = toneMapper == nil
     }
 
     deinit {
@@ -289,6 +306,7 @@ final class FrameDecodeContext: @unchecked Sendable {
             sws_freeContext(swsContext)
             swsContext = nil
         }
+        if ownsToneMapper { toneMapper.reset() }
         demuxer?.close()
         demuxer = nil
         boundedReader?.close()
@@ -302,6 +320,7 @@ final class FrameDecodeContext: @unchecked Sendable {
 
     private func openInternal(control: ProbeControl?) throws {
         let demuxer = Demuxer()
+        let profile = DemuxerOpenProfile.stillExtraction.withDecryption(decryption)
         demuxer.probeControl = control
         if let control {
             let source: IOReader
@@ -328,14 +347,15 @@ final class FrameDecodeContext: @unchecked Sendable {
             if let http = source as? ProbeHTTPReader { try http.open() }
             try control.check()
             try demuxer.open(reader: counted,
-                             formatHint: formatHint, profile: .stillExtraction,
+                             formatHint: formatHint, profile: profile,
                              selectTitleID: selectTitleID)
             try control.check()
         } else if let reader = reader {
-            try demuxer.open(reader: reader, formatHint: formatHint, profile: .stillExtraction)
+            try demuxer.open(reader: reader, formatHint: formatHint, profile: profile,
+                             selectTitleID: selectTitleID)
         } else {
             try demuxer.open(url: url, extraHeaders: httpHeaders,
-                             profile: DemuxerOpenProfile.stillExtraction
+                             profile: profile
                                 .withRequestHeaders(requestHeaderStore)
                                 .withDiscImageHint(discImageHint),
                              selectTitleID: selectTitleID)
@@ -551,10 +571,10 @@ final class FrameDecodeContext: @unchecked Sendable {
             ctx.pointee.flags2 |= codecFastFlag
         }
 
-        // Bound this decode's HTTP reads so a stalled remote source can't park the
-        // serial decode queue and freeze the scrub preview (issue #27). No-op for
-        // file:// / custom sources. Disarmed on every exit path.
-        demuxer.beginReadDeadline(secondsFromNow: Self.stillReadDeadlineSeconds)
+        // Bound this decode's reads so a stalled source can't park the serial decode queue and
+        // freeze the scrub preview (issue #27). Covers HTTP sources and custom readers
+        // (`CustomIOReaderBridge`), not file:// inputs. Disarmed on every exit path.
+        demuxer.beginReadDeadline(secondsFromNow: readDeadlineSeconds)
         defer { demuxer.endReadDeadline() }
 
         avcodec_flush_buffers(ctx)
@@ -682,8 +702,8 @@ final class FrameDecodeContext: @unchecked Sendable {
             }
             #endif
             if isHDR {
-                var toned = HDRToneMapper.toneMap(frame: f, targetWidth: width, timeBase: timeBase,
-                                                 sar: sar, highQuality: mode.isFrameAccurate)
+                var toned = toneMapper.toneMap(frame: f, targetWidth: width, timeBase: timeBase,
+                                               sar: sar, highQuality: mode.isFrameAccurate)
                 if toned != nil {
                     defer { av_frame_free(&toned) }
                     if let img = Self.cgImageFromRGBAFrame(toned!) { return img }
@@ -832,7 +852,7 @@ final class FrameDecodeContext: @unchecked Sendable {
         guard w > 0, h > 0, let src = frame.pointee.data.0 else { return nil }
         let srcStride = Int(frame.pointee.linesize.0)
         let dstStride = w * 4
-        var rgba = [UInt8](repeating: 0, count: dstStride * h)
+        var rgba = Data(count: dstStride * h)
         rgba.withUnsafeMutableBytes { dst in
             for row in 0..<h {
                 memcpy(dst.baseAddress!.advanced(by: row * dstStride),
@@ -840,8 +860,7 @@ final class FrameDecodeContext: @unchecked Sendable {
                        dstStride)
             }
         }
-        let data = Data(rgba)
-        guard let provider = CGDataProvider(data: data as CFData),
+        guard let provider = CGDataProvider(data: rgba as CFData),
               let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue)
         return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
@@ -922,12 +941,15 @@ final class FrameDecodeContext: @unchecked Sendable {
             coefficients, 1, 0, 1 << 16, 1 << 16)
 
         let bytesPerRow = dstW * 4
-        var rgba = [UInt8](repeating: 0, count: bytesPerRow * dstH)
+        // AE#1257: sws writes into the Data the image keeps. An array copied into Data afterwards
+        // held the still twice, and a 4K live session under memory pressure trapped on that copy.
+        var rgba = Data(count: bytesPerRow * dstH)
 
-        let ok: Bool = rgba.withUnsafeMutableBufferPointer { dstBuf -> Bool in
+        let ok: Bool = rgba.withUnsafeMutableBytes { raw -> Bool in
+            let dstBase = raw.bindMemory(to: UInt8.self).baseAddress
             var dstData: (UnsafeMutablePointer<UInt8>?, UnsafeMutablePointer<UInt8>?, UnsafeMutablePointer<UInt8>?, UnsafeMutablePointer<UInt8>?,
                           UnsafeMutablePointer<UInt8>?, UnsafeMutablePointer<UInt8>?, UnsafeMutablePointer<UInt8>?, UnsafeMutablePointer<UInt8>?)
-                = (dstBuf.baseAddress, nil, nil, nil, nil, nil, nil, nil)
+                = (dstBase, nil, nil, nil, nil, nil, nil, nil)
             var dstLinesize: (Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
                 = (Int32(bytesPerRow), 0, 0, 0, 0, 0, 0, 0)
 
@@ -955,8 +977,7 @@ final class FrameDecodeContext: @unchecked Sendable {
         }
         guard ok else { return nil }
 
-        let data = Data(rgba)
-        guard let provider = CGDataProvider(data: data as CFData),
+        guard let provider = CGDataProvider(data: rgba as CFData),
               let colorSpace = ColorAttachments.colorSpace(for: ColorAttachments.presented(description))
                 ?? CGColorSpace(name: CGColorSpace.sRGB) else {
             return nil

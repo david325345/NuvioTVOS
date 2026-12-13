@@ -16,10 +16,14 @@ struct DiscRecognition: Sendable {
     let seekTable: DiscSeekTable?
     /// The selected DVD title's time map, cached so a re-open seeks the same way.
     let dvdTimeMap: DVDTimeMap?
+    /// Blu-ray: what the title list leaves out (AE#1255), so a cache hit reports the same as the read.
+    let playlistInventory: DiscPlaylistInventory?
 
     init(formatHint: String, titles: [DiscTitle], selectedTitleIndex: Int,
          extents: [(offset: Int64, length: Int64)], clipTimeline: [ClipSpan] = [],
-         seekTable: DiscSeekTable? = nil, dvdTimeMap: DVDTimeMap? = nil) {
+         seekTable: DiscSeekTable? = nil, dvdTimeMap: DVDTimeMap? = nil,
+         playlistInventory: DiscPlaylistInventory? = nil) {
+        self.playlistInventory = playlistInventory
         self.seekTable = seekTable
         self.dvdTimeMap = dvdTimeMap
         self.formatHint = formatHint
@@ -59,6 +63,14 @@ enum DiscRecognitionCache {
         if let i = order.firstIndex(of: ck) { order.remove(at: i) }
         order.append(ck)
         return hit
+    }
+
+    /// The title list of any recognition cached for `key`, whichever title it opened. Every entry of one
+    /// source lists the same titles, so a pick by playlist name can find its id here (AE#1171).
+    static func titles(key: String) -> [DiscTitle]? {
+        let prefix = "\(key)#"
+        lock.lock(); defer { lock.unlock() }
+        return order.last(where: { $0.hasPrefix(prefix) }).flatMap { entries[$0]?.titles }
     }
 
     static func store(key: String, selectTitleID: Int?, _ recognition: DiscRecognition) {
