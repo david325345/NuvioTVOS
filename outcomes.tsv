@@ -278,3 +278,43 @@ integrations-simkl-simkl-features-scrobble-playback	tvos_settings_simkl_scrobble
 integrations-simkl-simkl-features-library-source	trakt_library_source_dialog_title;group=tvos_settings_simkl_features	page unavailable
 integrations-simkl-simkl-features-watch-progress	trakt_watch_progress_dialog_title;group=tvos_settings_simkl_features	page unavailable
 integrations-simkl-simkl-features-more-like-this	settings_tmdb_module_more_like_this;group=tvos_settings_simkl_features	page unavailable
+integrations-simkl-simkl-features-plan-to-watch-on-home	tvos_settings_simkl_plan_to_watch_home	page unavailable
+integrations-simkl-transfer-watch-history-transfer-to-simkl	tvos_settings_simkl_transfer_to_simkl	page unavailable
+integrations-simkl-transfer-library-transfer-to-simkl-plan-to-watch	tvos_settings_simkl_transfer_to_plan_to_watch	page unavailable
+integrations-simkl-transfer-continue-watching-transfer-progress-to-simkl	tvos_settings_simkl_transfer_progress_to_simkl	page unavailable
+integrations-simkl-account-login-upgrade-to-oauth-2-0	=Upgrade%20to%20OAuth%202.0	page unavailable
+integrations-simkl-account-login-disconnect	debrid_disconnect;group=account_login;page=simkl	page unavailable
+integrations-wetrakr-account	=WeTrakr%20Account	stand-in
+integrations-wetrakr-watch-stats-sync-now	tvos_settings_sync_now;group=tvos_settings_watch_stats;page=weTrakr	page unavailable
+integrations-wetrakr-wetrakr-features-scrobble-playback	tvos_settings_wetrakr_scrobble;group=tvos_settings_wetrakr_features	page unavailable
+integrations-wetrakr-wetrakr-features-library-source	trakt_library_source_dialog_title;group=tvos_settings_wetrakr_features	page unavailable
+integrations-wetrakr-wetrakr-features-watch-progress	trakt_watch_progress_dialog_title;group=tvos_settings_wetrakr_features	page unavailable
+integrations-wetrakr-account-login-disconnect	debrid_disconnect;group=account_login;page=weTrakr	page unavailable
+playback-player-audio-video-player-engine	tvos_settings_player_engine	reached
+playback-player-audio-video-external-player	tvos_settings_external_player	reached
+playback-player-audio-video-forward-subtitles-externally	tvos_settings_forward_subtitles_externally	reached
+playback-player-audio-video-frame-rate-matching	tvos_settings_frame_rate_matching	reached
+playback-player-audio-video-buffer-profile	tvos_settings_buffer_profile	reached
+playback-player-audio-video-audio-video-processing	tvos_settings_audio_video_processing	reached
+playback-seeking-previews-seeking-preview	tvos_settings_seeking_preview	reached
+playback-seeking-previews-previews-beyond-the-buffer	tvos_settings_seeking_preview_beyond_buffer	reached
+playback-seeking-previews-use-seekr	tvos_settings_seekr_enabled	reached
+playback-seeking-previews-seekr-api-key	tvos_settings_seekr_api_key	reached
+playback-autosubsync-use-autosubsync	tvos_settings_subtitle_autosync	reached
+playback-autosubsync-autosubsync-tolerance	tvos_settings_subtitle_autosync_tolerance	reached
+playback-player-buttons	tvos_playback_player_buttons	reached
+playback-insight-sections	tvos_settings_insight_sections	reached
+playback-playback-behavior-auto-play-next-episode	tvos_settings_auto_play_next_episode	reached
+playback-playback-behavior-post-play-recommendations	tvos_settings_post_play_recommendations	reached
+playback-playback-behavior-show-estimated-finish-time	player_show_finish_time	reached
+playback-playback-behavior-show-loading-status	playback_show_loading_status	reached
+playback-playback-behavior-shuffle-for-all-series	details_shuffle_all_series	reached
+playback-chapters-skip-opening-ending-on-the-timeline	tvos_settings_timeline_segments	reached
+playback-chapters-skip-opening-color	tvos_settings_timeline_opening_color	reached
+playback-chapters-skip-ending-color	tvos_settings_timeline_ending_color	reached
+playback-chapters-skip-intro-opening	auto_skip_intro	reached
+playback-chapters-skip-recap	auto_skip_recap	reached
+playback-chapters-skip-outro-ending	auto_skip_outro	reached
+playback-chapters-skip-end-credits	auto_skip_movie_credits	reached
+playback-trailers-previews-autoplay-trailers	tvos_settings_autoplay_trailers	reached
+playback-trailers-previews-background-trailers	tvos_settings_background_trailers	reached
