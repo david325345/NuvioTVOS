@@ -387,6 +387,9 @@ final class SettingsSearchNavigator: ObservableObject {
             : entry.kind == .group ? entry.localizedTitle : entry.localizedGroup
         shown = []
         standIn = nil
+        // Pictures for the guides: a jump opened again frames its row again, which then
+        // asks for the focus again (`onChange(of: highlighted)`).
+        if GuideShot.isActive { highlighted = nil }
         notice = nil
         lateTarget = nil
         forgetPages()

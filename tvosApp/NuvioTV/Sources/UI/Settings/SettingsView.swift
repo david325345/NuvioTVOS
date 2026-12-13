@@ -2389,7 +2389,19 @@ struct SettingsView: View {
 
     /// Pictures for the guides (`GuideShot`): the setting asked for, once, after the page settles.
     private func openGuideShotIfAsked() {
-        guard GuideShot.isActive, !Self.guideShotOpened else { return }
+        guard GuideShot.isActive else { return }
+        if Self.guideShotOpened {
+            // Settings built again after the jump: its pages closed and its list went back
+            // to the top, so the jump is opened again (the keyboard is loaded by now).
+            guard GuideShot.jumpOpened, GuideShot.reopened < 3, let entry = GuideShot.entry else { return }
+            GuideShot.reopened += 1
+            GuideShot.report("built again")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                guard !search.isOpen else { return }
+                openSearchResult(entry)
+            }
+            return
+        }
         Self.guideShotOpened = true
         // After the tab menu's own start (it takes the focus at launch).
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
@@ -2407,8 +2419,12 @@ struct SettingsView: View {
             // setting is opened from it, so the focus has nowhere to be but on its row.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                 openSearch()
-                // The keyboard's first load builds Settings again: after it.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { openSearchResult(entry) }
+                // The keyboard's first load builds Settings again: after it (and when it
+                // comes later still, the jump is opened again, above).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
+                    GuideShot.jumpOpened = true
+                    openSearchResult(entry)
+                }
             }
         }
     }

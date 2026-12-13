@@ -8,6 +8,7 @@ import UIKit
 /// `-NuvioGuideShot Integrations` (a category's name) opens that category at its top.
 enum GuideShot {
     static let target: String? = {
+        _ = launchedAt // The clock of the reports starts as Nuvio does (`isActive` is asked at once).
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: "-NuvioGuideShot"), index + 1 < arguments.count else { return nil }
         let value = arguments[index + 1].trimmingCharacters(in: .whitespaces)
@@ -17,13 +18,25 @@ enum GuideShot {
     static var isActive: Bool { target != nil }
 
     /// What became of the jump (reached, stand-in, not shown…), for the list of pictures:
-    /// `scripts/guide-shots.sh` reads it from Caches after each picture.
-    static func report(_ outcome: String) {
+    /// `scripts/guide-shots.sh` reads it from Caches after each picture. Each one is added
+    /// to the ones before, with when it happened ("reached 9.1; built again 11.4; reached 13.0"),
+    /// the last one being what the picture shows.
+    @MainActor static func report(_ outcome: String) {
         guard isActive else { return }
+        events.append(outcome + " " + String(format: "%.1f", Date().timeIntervalSince(launchedAt)))
         let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("guide-shot.txt")
-        try? outcome.write(to: file, atomically: true, encoding: .utf8)
+        try? events.joined(separator: "; ").write(to: file, atomically: true, encoding: .utf8)
     }
+
+    @MainActor private static var events: [String] = []
+    private static let launchedAt = Date()
+
+    /// How many times the jump was opened again after Settings was built again (tvOS 27's
+    /// sidebar tab view builds it again as the keyboard loads for the first time, sometimes
+    /// only after the jump got there: its pages closed and its list back at the top).
+    @MainActor static var reopened = 0
+    @MainActor static var jumpOpened = false
 
     /// The frame around the setting in the pictures (Nuvio's own highlight is white).
     static let frameColor = Color(red: 1, green: 0.8, blue: 0)
