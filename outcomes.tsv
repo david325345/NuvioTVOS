@@ -1,0 +1,19 @@
+integrations-mdblist-ratings-badges-api-key-mdblist-setup-mdblist-api-key	settings_mdblist_api_key	reached 22.7
+integrations-tmdb-modules-basic-info	settings_tmdb_module_basic_info	built again 10.5; reached 12.0
+integrations-tmdb-modules-details	settings_tmdb_module_details	reached 10.2; built again 10.8; reached 12.6
+integrations-tmdb-modules-trailers	settings_tmdb_module_trailers	reached 10.4; built again 11.1; reached 12.9
+layout-discovery-stream-list-hide-add-on-name	tvos_settings_stream_list_hide_addon_name	reached 10.1; built again 10.7; reached 12.4
+layout-discovery-stream-list-manage-badges-add-on-logo	tvos_settings_addon_logo	built again 10.7; reached 12.5
+layout-discovery-home-layout-grid-items-per-row	tvos_layout_grid_items_per_row	reached 9.4; built again 10.2; reached 11.3
+layout-discovery-home-layout-grid-rows	tvos_layout_grid_rows	reached 9.3; built again 10.1; reached 11.2
+layout-discovery-collections-collections-home	nav_home	reached 10.1; built again 10.7; reached 12.4
+layout-discovery-collections-collections-collection-pages-in-sidebar	collection_home_sidebar_title	reached 9.5; built again 10.1; reached 11.5
+layout-discovery-top-shelf-trailers	tvos_settings_topshelf_trailers	reached 9.8; built again 10.8; reached 11.9
+playback-audio-video-processing-audio-processing-loudness-target	tvos_settings_loudness_target	reached 10.0; built again 11.1; reached 12.5
+playback-audio-video-processing-disk-cache-disk-cache-limit	tvos_settings_disk_cache_limit	reached 10.0; built again 10.7; reached 12.5
+playback-audio-video-processing-video-processing-dual-layer-route	tvos_settings_dual_layer_route	reached 11.8; built again 13.3; reached 14.8
+integrations-p2p-bittorrent-cache-storage-limit	tvos_settings_p2p_cache_limit_title	reached 9.2; built again 9.8; reached 11.3
+integrations-p2p-bittorrent-clear-torrent-cache	tvos_settings_p2p_clear_cache_title	reached 9.3; built again 10.0; reached 11.5
+integrations-p2p-bittorrent-hide-swarm-stats	tvos_settings_p2p_hide_stats_title	reached 9.6; built again 10.3; reached 11.7
+integrations-custom-size-gb	usenet_disk_read_ahead_custom_title	reached 9.6; built again 10.3; reached 11.7
+appearance-custom-poster-url-poster-url-clear-custom-poster-url	=Clear%20Custom%20Poster%20URL	reached 9.6
