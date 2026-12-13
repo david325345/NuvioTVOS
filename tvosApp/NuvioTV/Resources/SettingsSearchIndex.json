@@ -3469,6 +3469,26 @@
    "category": "Integrations",
    "group": "settings_assistant_group_guides",
    "groupText": "Guides",
+   "keywords": [
+    "guides",
+    "how-to",
+    "help",
+    "tutorial",
+    "offline"
+   ],
+   "kind": "toggle",
+   "pages": [
+    "settingsAssistant"
+   ],
+   "subtitle": "settings_assistant_guides_in_search_subtitle",
+   "subtitleText": "The Settings search shows the guides' chapters too. Off: it finds settings only, and Ask AI still uses the guides. For this whole Apple TV.",
+   "title": "settings_assistant_guides_in_search",
+   "titleText": "Guides in Search"
+  },
+  {
+   "category": "Integrations",
+   "group": "settings_assistant_group_guides",
+   "groupText": "Guides",
    "kind": "action",
    "pages": [
     "settingsAssistant"

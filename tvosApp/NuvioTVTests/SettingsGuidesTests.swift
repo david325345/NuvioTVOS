@@ -102,6 +102,16 @@ final class SettingsGuidesTests: XCTestCase {
         XCTAssertTrue(SettingsGuideSearch.hits(for: "jellyfin", in: guides).isEmpty)
     }
 
+    func testTheSearchShowsGuidesUntilTheyAreTurnedOff() throws {
+        let suite = "SettingsGuidesTests.guidesInSearch"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(SettingsGuideSearch.isShownInSearch(defaults: defaults))
+        defaults.set(false, forKey: SettingsKey.settingsGuidesInSearch)
+        XCTAssertFalse(SettingsGuideSearch.isShownInSearch(defaults: defaults))
+    }
+
     func testTheBundledGuidesAnswerCommonQuestions() throws {
         let folder = try XCTUnwrap(bundledFolder, "the guides aren't in the app")
         let guides = try XCTUnwrap(SettingsGuideFiles.read(folder)).guides

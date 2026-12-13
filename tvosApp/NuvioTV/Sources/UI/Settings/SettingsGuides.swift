@@ -314,6 +314,12 @@ enum SettingsGuideSearch {
         "to", "up", "use", "using", "what", "when", "where", "which", "why", "with", "you", "your",
     ]
 
+    /// Settings → Integrations → Settings Assistant → Guides in Search: the Settings search
+    /// shows the guides' chapters too (on unless turned off). For the whole Apple TV.
+    static func isShownInSearch(defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: SettingsKey.settingsGuidesInSearch) as? Bool ?? true
+    }
+
     static func hits(for query: String, in guides: [SettingsGuide], limit: Int = 3) -> [Hit] {
         var words = SearchText.words(query)
         let meaningful = words.filter { !ignoredWords.contains($0) }

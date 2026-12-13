@@ -249,6 +249,9 @@ enum SettingsKey {
     /// Settings → Integrations → Settings Assistant (its key is Surprise Me's for the provider).
     static let settingsAssistantProvider = "nuvio.tv.settings.integrations.settingsAssistantProvider"
     static let settingsAssistantModel = "nuvio.tv.settings.integrations.settingsAssistantModel"
+    /// Settings → Integrations → Settings Assistant → Guides in Search. For the whole Apple TV
+    /// (`UserDefaults.standard`), not per profile.
+    static let settingsGuidesInSearch = "nuvio.tv.settings.integrations.settingsGuidesInSearch"
     static let aiCatalogMovies = "nuvio.tv.settings.integrations.aiCatalogMovies"
     static let aiCatalogSeries = "nuvio.tv.settings.integrations.aiCatalogSeries"
     static let aiCatalogAnimeMovies = "nuvio.tv.settings.integrations.aiCatalogAnimeMovies"
@@ -3279,7 +3282,9 @@ private struct SettingsSearchResultsView: View {
 
     private func search() {
         results = SettingsSearchEngine.results(for: query, in: .shared)
-        guideHits = SettingsGuideSearch.hits(for: query, in: guideLibrary.guides)
+        guideHits = SettingsGuideSearch.isShownInSearch()
+            ? SettingsGuideSearch.hits(for: query, in: guideLibrary.guides)
+            : []
     }
 
     private func toggle(_ entry: SettingsSearchEntry) {
@@ -12815,6 +12820,7 @@ private struct SettingsAssistantSheet: View {
     @State private var previousProvider = SurpriseMeAIProvider.off.rawValue
     @State private var guidesStatus = ""
     @State private var updatingGuides = false
+    @AppStorage(SettingsKey.settingsGuidesInSearch, store: .standard) private var guidesInSearch = true
 
     private var selectedProvider: SurpriseMeAIProvider { SurpriseMeAIProvider(rawValue: provider) ?? .off }
     /// No key of its own here, but Surprise Me's or AI Subtitles' is used.
@@ -12915,6 +12921,16 @@ private struct SettingsAssistantSheet: View {
                             fallback: "Short how-tos for what the settings can't tell, such as the steps on an add-on's website. Downloaded by themselves from Nuvio's guides on GitHub, and checked for changes before each question."
                         )
                     ) {
+                        SettingsToggleRow(
+                            title: L10n.string("settings_assistant_guides_in_search", fallback: "Guides in Search"),
+                            subtitle: L10n.string(
+                                "settings_assistant_guides_in_search_subtitle",
+                                fallback: "The Settings search shows the guides' chapters too. Off: it finds settings only, and Ask AI still uses the guides. For this whole Apple TV."
+                            ),
+                            isOn: $guidesInSearch,
+                            accentColor: accentColor
+                        )
+
                         SettingsActionRow(
                             title: L10n.string("settings_assistant_update_guides", fallback: "Update Guides"),
                             subtitle: guidesStatus,
