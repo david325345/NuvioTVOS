@@ -438,3 +438,43 @@ integrations-plugins-plugins-save-to-nuvio-account	tvos_settings_plugins_sync	re
 integrations-plugins-plugins-set-up-from-a-computer	tvos_settings_plugins_web_setup	reached
 integrations-plugins-update-repository	tvos_settings_plugin_update	not shown
 integrations-plugins-developer-mode	tvos_settings_plugin_developer_mode	not shown
+integrations-plugins-providers	tvos_settings_plugin_providers	not shown
+integrations-plugins-cloudstream-plugins-cloudstream-support	cs3_settings_runtime	not shown
+integrations-plugins-cloudstream-plugins-cloudstream-log	cs3_settings_log	not shown
+integrations-plugins-set-up-from-a-computer-keep-the-same-address	tvos_settings_plugins_web_setup_keep	reached
+integrations-plugins-set-up-from-a-computer-new-address	tvos_settings_plugins_web_setup_new_address	stand-in
+integrations-plugins-set-up-from-a-computer-try-again	tvos_settings_plugins_web_setup_retry	reached
+layout-discovery-home-catalogs-home-catalogs-refresh-all-catalogs	settings_refresh_all_catalogs_now	reached
+layout-discovery-home-catalogs-home-catalogs-auto-refresh-catalogs	settings_catalog_auto_refresh	reached
+layout-discovery-home-catalogs-home-catalogs-catalog-order	tvos_settings_catalog_order_mode	reached
+layout-discovery-details-sections-details-sections-reset	action_reset;group=tvos_settings_details_sections	reached
+layout-discovery-collections-collections-home	nav_home	stand-in
+layout-discovery-collections-collections-collection-pages-in-sidebar	collection_home_sidebar_title	stand-in
+layout-discovery-collections-export	tvos_settings_export	reached
+layout-discovery-collections-import	action_import	reached
+layout-discovery-collections-templates	=Templates	reached
+layout-discovery-collections-new-collection	tvos_settings_new_collection	reached
+layout-discovery-collections-edit-collection-pin-above-catalogs	tvos_settings_pin_above_catalogs	reached
+layout-discovery-collections-edit-collection-focus-glow	tvos_settings_focus_glow	reached
+layout-discovery-collections-edit-collection-show-all-tab	tvos_settings_show_all_tab	reached
+layout-discovery-collections-edit-collection-show-focused-title-hero	tvos_settings_show_focused_hero	reached
+layout-discovery-collections-edit-collection-add-folder	tvos_settings_add_folder	reached
+layout-discovery-collections-edit-collection-play-focus-gif	tvos_settings_play_focus_gif	reached
+layout-discovery-collections-edit-collection-hide-title	tvos_settings_hide_title	reached
+layout-discovery-collections-edit-collection-add-catalog	tvos_settings_add_catalog	reached
+layout-discovery-collections-edit-collection-add-tmdb-source	tvos_settings_add_tmdb_source	reached
+layout-discovery-collections-edit-collection-add-trakt-list	tvos_settings_add_trakt_list	reached
+layout-discovery-collections-edit-collection-add-mdblist	tvos_settings_add_mdblist	reached
+integrations-read-ahead-on-disk	usenet_disk_read_ahead_title	reached
+integrations-disk-read-ahead-size	usenet_disk_read_ahead_size_title	reached
+integrations-custom-size-gb	usenet_disk_read_ahead_custom_title	stand-in
+integrations-usenet-performance-profile	usenet_profile_title	reached
+integrations-usenet-speed-limit	usenet_speed_limit_title	reached
+integrations-usenet-requests-per-connection	usenet_pipeline_title	reached
+integrations-usenet-check-availability-on-usenet	usenet_auto_check_title	reached
+integrations-usenet-usenet-log	=Usenet%20Log	reached
+integrations-usenet-played-releases-first	usenet_played_first_title	reached
+integrations-usenet-save-to-nuvio-account	usenet_sync_title	reached
+integrations-tune	usenet_tune	stand-in
+integrations-edit-server-connection-name-3	smb_display_name;group=smb_connection;page=;editor=usenet_edit_server	reached
+integrations-edit-server-connection-host-2	smb_host;group=smb_connection;page=;editor=usenet_edit_server	reached
