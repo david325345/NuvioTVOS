@@ -28,10 +28,10 @@ Without TMDB, Nuvio shows what Cinemeta and your add-ons give (English, names wi
 ## MDBList ratings and badges
 Where: Metadata Providers › MDBList Ratings & Badges (API Key).
 MDBList Setup:
+
+![Settings › Integrations › MDBList Ratings & Badges (API Key) › MDBList Setup › MDBList API Key](images/integrations-mdblist-ratings-badges-api-key-mdblist-setup-mdblist-api-key.jpg)
+
 1. Create a free API key at mdblist.com/preferences and enter [MDBList API Key](setting:settings_mdblist_api_key) (optional when an MDBList account is connected; it syncs with your Nuvio account).
-
-![Settings › Integrations › MDBList Ratings & Badges (API Key) › MDBList Setup › Enable MDBList Ratings](images/integrations-mdblist-ratings-badges-api-key-mdblist-setup-enable-mdblist-ratings.jpg)
-
 2. Turn on [Enable MDBList Ratings](setting:settings_mdblist_enable_ratings): ratings from IMDb, TMDB, Rotten Tomatoes and more.
 - **Rating Providers & Order**: which rating badges show on Details, episodes and the hero, and in which order (also AniList, MAL and Kitsu scores and ratings add-ons provide).
 - **Add-on Custom Icons**: image URLs to replace the icons of ratings that come from add-ons.

@@ -59,6 +59,9 @@ Only what the add-on writes can be found: an add-on that writes little gets few 
 
 ### Groups
 A pack's badges come in groups, and the groups' order is the badges' order on a card. Each pack row shows how many groups and badges it has ("4 of 6 groups on · 52 badges").
+
+![Settings › Layout › Stream List › Manage Badges › Groups › Show This Group](images/layout-discovery-stream-list-manage-badges-groups-show-this-group.jpg)
+
 - Select a group to open it: [Show This Group](setting:tvos_settings_manage_badges_show_group) turns the whole group on or off ("Off leaves all its badges out"), each badge can be turned on or off, [Reset Group](setting:tvos_settings_manage_badges_reset_group) turns it back on with all its badges in the pack's order.
 - Hold Select on a group for more: Move (Up and Down move it, Select drops it), Move to Top, Move to Bottom.
 - Mixing packs: turn several packs on and pick groups from each, e.g. resolution from one pack and audio from another.
