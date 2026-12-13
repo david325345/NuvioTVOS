@@ -19,6 +19,9 @@ The control bar has the timeline (with "Ends at" the time it ends), and buttons 
 - Skip buttons for intros, recaps, credits and post-credits scenes when Nuvio knows them (Plex markers, IntroDB, the file's chapters; see the playback guide).
 
 ## InSight (swipe down)
+
+![Settings › Playback › InSight Sections › Enable InSight](images/playback-insight-sections-insight-sections-enable-insight.jpg)
+
 With [Enable InSight](setting:tvos_settings_enable_insight) on (Settings › Playback › InSight Sections), a swipe down during playback opens the InSight panel instead of the controls. Its tabs (turn them off or reorder them in InSight Sections):
 - **Scene**: who and what is on screen now: the actors (choose one for their movies and series) and the song playing (**Open in Music**).
 - **Chapters**: the file's chapters, with the opening and ending marked; choose one to jump there.
@@ -41,6 +44,9 @@ Tabs: **Titles**, **Subtitles**, **Audio**, **Speed**, **Picture**, **Gestures**
 For a disc image (ISO, Blu-ray folder): the disc's titles, to pick the main film or an extra.
 
 ### Subtitles
+
+![Settings › Subtitle Style › Position › Vertical Position](images/subtitle-style-position-vertical-position.jpg)
+
 - Tracks: **Built-In** (in the file), **External Subtitles** and add-on subtitles ("Fetching add-on subtitles…"), **AI Subtitle Translation** and generated subtitles when they're set up.
 - **Secondary Subtitle**: a second language at the same time, with its own position.
 - **Delay**: move the subtitles earlier or later.

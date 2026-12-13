@@ -3,6 +3,9 @@
 Where: choose any title. The page of a movie or a series: what you can do with it and what it shows. Its look and the order of its sections are set in Settings › Layout & Discovery › Details Page.
 
 ## Buttons
+
+![Settings › Playback › Smart Stream Selection › Auto Select Stream](images/playback-smart-stream-selection-auto-select-stream.jpg)
+
 - **Play**: starts playback or opens the source list. With [Auto Select Stream](setting:tvos_settings_auto_select_stream) on (Settings › Playback) it plays the best link at once; hold Select on Play to choose a source by hand. For a series it plays the episode you're on (the next one to watch, or where you stopped).
 - **Shuffle** (series): plays a random episode, then keeps Up Next random. **Shuffle On** turns it off again.
 - **Watch Party**: starts a Watch Party room for this title (see the Watch Party guide).
@@ -19,6 +22,9 @@ Where: choose any title. The page of a movie or a series: what you can do with i
 - Choosing an episode plays it (or opens its sources), the same way Play does.
 
 ## Sections
+
+![Settings › Integrations › TMDB › Modules › Collections](images/integrations-tmdb-modules-collections.jpg)
+
 Below the buttons, in the order set in Layout & Discovery › Details Page:
 - **Ratings**: IMDb, TMDB, Rotten Tomatoes and more from MDBList, and the anime sites' scores, in the order of Rating Providers & Order (see the metadata guide).
 - **Parental Guide**: IMDb's parental guide advisories (violence, profanity, nudity…) as small pills, when IMDb Parental Guide is on in Layout & Discovery › Details Page.

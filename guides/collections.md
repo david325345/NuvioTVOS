@@ -5,6 +5,9 @@ Where: Settings › Layout & Discovery › Collections (Manage). A collection gr
 Collections are per profile. Signed in to a Nuvio account, each profile's collections sync with it, the same as Nuvio on Android TV: collections made there appear here for the same profile, and the other way round.
 
 ## Start from a template
+
+![Settings › Layout › Collections › Templates](images/layout-discovery-collections-templates.jpg)
+
 [Templates](setting:=Templates) (Collection Templates): "Choose a ready-made collection, customize it if you want, then add it to Home."
 - **Streaming Services**: Netflix, Disney+, Prime Video, Apple TV+, Max, Hulu, Paramount+, Peacock, Crunchyroll, with their logos. Each folder lists that service's movies and series from TMDB.
 - **Studios & Franchises**: production houses and cinematic universes (A24, HBO, Pixar, Marvel, DC…).
@@ -13,6 +16,9 @@ Collections are per profile. Signed in to a Nuvio account, each profile's collec
 Choose **Customize** to change it before adding it. The TMDB folders need TMDB turned on with a key (Settings › Integrations › Metadata Providers › TMDB).
 
 ## Make your own
+
+![Settings › Layout › Collections › New Collection](images/layout-discovery-collections-new-collection.jpg)
+
 1. [New Collection](setting:tvos_settings_new_collection), give it a **Collection name**.
 2. [Add folder](setting:tvos_settings_add_folder) for each card on Home. A folder has a **Folder title**, a picture (**Image URL**, or an emoji: **Type or pick an emoji**), and optionally a **GIF / animated image URL** ([Play focus GIF](setting:tvos_settings_play_focus_gif) shows it when the card is focused), a **Custom hero backdrop URL**, **Custom hero video URL** and **Custom title logo URL**. [Hide title](setting:tvos_settings_hide_title) leaves the folder's name off its card.
 3. Fill each folder with sources (each becomes a tab inside the folder):
@@ -23,6 +29,9 @@ Choose **Customize** to change it before adding it. The TMDB folders need TMDB t
 4. **Create** (or **Save**).
 
 ## Collection options
+
+![Settings › Layout › Collections › Edit Collection › Pin above catalogs](images/layout-discovery-collections-edit-collection-pin-above-catalogs.jpg)
+
 In Edit Collection:
 - [Pin above catalogs](setting:tvos_settings_pin_above_catalogs) (off): shows the collection above the normal Home rows (marked PINNED in the list).
 - [Focus glow](setting:tvos_settings_focus_glow) (on): a soft glow around focused folder cards.
@@ -35,11 +44,17 @@ In the Collections list, for each collection: its Home switch shows or hides it 
 The order of collections among the other Home rows is set in Home Catalogs (Catalog Order).
 
 ## Import and export
+
+![Settings › Layout › Collections › Export](images/layout-discovery-collections-export.jpg)
+
 - [Export](setting:tvos_settings_export) saves your collections on this Apple TV as a JSON file (nuvio-collections.json), the same format as Android.
 - [Import](setting:action_import) (Import Collections): **Reload export file** reads the file saved by Export on this Apple TV; **Fetch URL** downloads a collections JSON from a link.
 - Without a Nuvio account, collections from Nuvio on Android TV or another Apple TV come over as a file: host the JSON (or use the site's link) and **Fetch URL**. Community sites such as Kaptain's Collection (kaptain.stream) and Xperience (xperience-app.com) build collections in a browser and give a file or link to import.
 
 ## Other kinds of collections
+
+![Settings › Integrations › TMDB › Modules › Collections](images/integrations-tmdb-modules-collections.jpg)
+
 - **Plex Personal Collections**: your Plex collections as rows on Home (Settings › Integrations › Plex › Personal Collections; see the media servers guide).
 - **Movie collections (franchises) on a movie's page**: TMDB's [Collections](setting:settings_tmdb_module_collections) module (Settings › Integrations › Metadata Providers › TMDB) shows the other films of the same collection in release order.
 

@@ -3,6 +3,9 @@
 Where: Settings › Playback › Smart Stream Selection and Source Filters & Sorting. Which streams the source list shows, in which order, and whether Nuvio picks one by itself. How the list looks (text, cards, badges) is in the stream list guide.
 
 ## The source list
+
+![Settings › Playback › Smart Stream Selection › Auto Select Stream](images/playback-smart-stream-selection-auto-select-stream.jpg)
+
 Choosing Play on a movie or an episode (or an episode in the list) opens its source list, unless [Auto Select Stream](setting:tvos_settings_auto_select_stream) plays one by itself. Hold Select on the Play button of the details page to get the list anyway.
 
 Along the top:
@@ -40,6 +43,9 @@ The player's **Sources** panel shows the same list with the same cards, so you c
 - **P2P Torrent Streaming / Enable P2P**: a torrent without debrid needs P2P turned on; Nuvio asks first, because peers can see your IP address.
 
 ## Smart Stream Selection
+
+![Settings › Playback › Smart Stream Selection › Auto Select Stream](images/playback-smart-stream-selection-auto-select-stream.jpg)
+
 - [Auto Select Stream](setting:tvos_settings_auto_select_stream) (off): skips the source list and plays the best link. Hold Select on Play on a details page to pick by hand anyway.
 - [Use Top Result](setting:tvos_settings_use_top_result) (off): with auto-select, take the first stream in the list's order. Off: when quality is tied, prefer a stream with a subtitle in your language.
 - [Reuse Last Link](setting:tvos_settings_reuse_last_link) (off): plays the last working stream of the same movie or episode again while it's still valid. [Last Link Cache](setting:tvos_settings_last_link_cache) (1 Hour to 7 Days): how long it's kept.
@@ -49,6 +55,9 @@ The player's **Sources** panel shows the same list with the same cards, so you c
 - [Match Subtitle Language](setting:tvos_settings_match_subtitle_language) (on): turns on the subtitle track in your Preferred Subtitle language in the player; with Auto Select Stream also prefers links that have it.
 
 ## Source Filters & Sorting
+
+![Settings › Playback › Source Filters & Sorting › Stream Sort](images/playback-source-filters-sorting-stream-sort.jpg)
+
 - [Stream Sort](setting:tvos_settings_stream_sort) (default Quality; choices Quality, Size, Name, Nuvio Recommended): Quality merges all add-ons and ranks by 4K, 1080p…
 - [Nuvio Recommended](setting:stream_sort_recommended) (off): ranks sources by what add-ons report about them. Their data may be incomplete; it doesn't guarantee quality.
 - [Cached Only](setting:tvos_settings_cached_only) (off): prefers debrid-cached links in auto-select and in the list's filter.

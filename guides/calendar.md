@@ -38,6 +38,9 @@ Select titles and **Add**. A title without a TMDB or IMDb id can't be added ("No
 **Remove from calendar** removes manual follows (**Select all** for all of them). Watched or in-progress series stay: they're followed automatically for as long as they're watched or in progress.
 
 ## Today on Home
+
+![Settings › Layout › Calendar › Today Row](images/layout-discovery-calendar-today-row.jpg)
+
 Settings › Layout & Discovery › Calendar › [Today Row](setting:settings_calendar_today_row): one card per title that comes out today (series, anime and movies), in airing order, with the broadcast time or "AIRING TODAY". Cinema releases are left out (you can't watch them at home). With spoilers hidden, episode names and pictures are left out too.
 
 ## Problems

@@ -3,6 +3,9 @@
 Where: Settings › Integrations › Plugins (the Manage button on its card). Plugins are providers written in JavaScript, the same as Nuvio's plugins on Android. They run on the Apple TV itself: no server needed. They can give streams, subtitles, catalogs, metadata, search and ratings, and Usenet streams for Nuvio's own Usenet player.
 
 ## Add plugins
+
+![Settings › Integrations › Plugins › Repository URL](images/integrations-plugins-plugins-repository-url.jpg)
+
 1. Get the repository link from the plugin's author: a `manifest.json` link, a GitHub link (a `blob` link is turned into a raw one by itself) or a short code from Nuvio on Android.
 2. Settings › Integrations › Plugins › [Repository URL](setting:tvos_settings_plugin_repository_url): enter it and add it. An iPhone near the Apple TV offers to type for it, so you can paste.
 3. Turn on [Use Plugins](setting:tvos_settings_plugins_enabled) (one switch for all plugins). Its providers appear under the repository; each can be turned on or off.
@@ -16,6 +19,9 @@ Select a provider for its buttons:
 - **Through AIOStreams** (off): see below.
 
 ## Repository settings
+
+![Settings › Integrations › Plugins › Update Automatically](images/integrations-plugins-plugins-update-automatically.jpg)
+
 - [Update Repository](setting:tvos_settings_plugin_update): download its newest version now. [Update Automatically](setting:tvos_settings_plugins_auto_update): at most once a day, when Nuvio starts.
 - [Developer Mode](setting:tvos_settings_plugin_developer_mode) (per repository): downloads the providers' code again before every search, so changes show without updating.
 - [Providers](setting:tvos_settings_plugin_providers): with many providers, the list folds; select to show them all.
@@ -40,6 +46,9 @@ Notes:
 - Without AIOStreams, or with Through AIOStreams off, the plugin shows directly again. Turning off Use Plugins also empties the Nuvio plugins card.
 
 ## CloudStream plugins
+
+![Settings › Integrations › Plugins › Repository URL](images/integrations-plugins-plugins-repository-url.jpg)
+
 CloudStream extensions (made for the CloudStream app on Android) also run on the Apple TV.
 1. Add a CloudStream repository (repo.json or plugins.json) in [Repository URL](setting:tvos_settings_plugin_repository_url), like a plugin repository.
 2. [CloudStream Support](setting:cs3_settings_runtime): a one-time download of about 40 MB (the Java runtime and the engine that run CloudStream extensions). Its state reads Not downloaded, Downloading, Installing, Ready, or Ready · running with the memory used. **Remove** deletes it at the next start of Nuvio.

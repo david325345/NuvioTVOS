@@ -1,6 +1,9 @@
 # Library, Search, Discover and Recap
 
 ## Library
+
+![Settings › Integrations › Debrid › Cloud library](images/integrations-debrid-cloud-library.jpg)
+
 Where: Library in the sidebar. Three tabs:
 - **Saved**: the titles you added with **Add to library** (the "+" on a details page). With Library Source set to Trakt or Simkl it's that tracker's list (see the trackers guide). "Your library is empty" until you add something.
 - **Cloud**: the files already in your debrid accounts (TorBox, Premiumize), to play them directly, even ones no add-on lists. Needs the account connected and [Cloud library](setting:debrid_cloud_library) on (Settings › Integrations › Debrid). "No cloud account connected" otherwise.
@@ -21,6 +24,9 @@ At the top of the Library: the year's **Recap** ("Movies, Series & Live TV"), yo
 It builds itself from what you watch in Nuvio on this profile; "No 2026 watch history logged yet" until you've watched something. Live TV is counted from the time Recap's Live TV logging started ("Logging active"). The soundtrack can be muted.
 
 ## Search
+
+![Settings › Integrations › Anime Integrations › AniList › Home and Search › Search AniList](images/integrations-anime-integrations-anilist-home-and-search-search-anilist.jpg)
+
 Where: Search in the sidebar. Type at least 2 characters; "Recent searches" lists what you looked for (**Clear** empties it).
 Results come from:
 - your catalog add-ons that can search (Cinemeta and others),
@@ -29,12 +35,21 @@ Results come from:
 Settings › Layout & Discovery › Discovery: [Search Style](setting:tvos_layout_search_style) (Netflix, Classic, Native, Grid: which keyboard and layout) and [Prefer Add-on Artwork in Search](setting:layout_prefer_addon_artwork_in_search) (the add-ons' own posters instead of Cinemeta's or TMDB's).
 
 ## Discover
+
+![Settings › Layout › Discovery › Discover Entry](images/layout-discovery-discovery-discover-entry.jpg)
+
 Inside Search before you type (Settings › Layout & Discovery › Discovery › [Discover Entry](setting:tvos_layout_discover_entry): Search, or Off). Browse a catalog by type and genre: **Popular**, **All Genres** or a genre, from your catalog add-ons; the grid loads more as you scroll. With Discover off, Search asks you to type ("Discover is disabled. Enter at least 2 characters").
 
 ## Surprise Me
+
+![Settings › Integrations › Surprise Me › Tab › Show Surprise Me](images/integrations-surprise-me-tab-show-surprise-me.jpg)
+
 A tab (turn it on with [Show Surprise Me](setting:surprise_me_show_tab) in Settings › Integrations › Surprise Me) with one suggestion at a time of something you haven't watched: "Because you watch …" once you've watched or saved a few titles, well-rated picks until then. **View** opens it, **Another one** picks again. Its settings, TMDB titles, the optional AI and the For You rows are in the AI guide.
 
 ## Problems
+
+![Settings › Integrations › Anime Integrations › AniList › Home and Search › Hide Cinemeta Duplicates](images/integrations-anime-integrations-anilist-home-and-search-hide-cinemeta-duplicates.jpg)
+
 - **Search finds nothing**: you need a catalog add-on that can search (Cinemeta does). Anime: turn on the AniList, MAL or Kitsu search.
 - **The same anime twice in search**: turn on [Hide Cinemeta Duplicates](setting:settings_anilist_hide_duplicates) (AniList).
 - **Cloud tab empty**: connect TorBox or Premiumize and turn on Cloud library; only playable files are listed ("No playable cloud files match the current filters").

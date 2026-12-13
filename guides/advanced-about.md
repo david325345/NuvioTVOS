@@ -1,6 +1,9 @@
 # Advanced, diagnostics, updates and About
 
 ## Advanced
+
+![Settings › Advanced › Navigation › Fast Horizontal Navigation](images/advanced-navigation-fast-horizontal-navigation.jpg)
+
 Where: Settings › Advanced.
 - [Fast Horizontal Navigation](setting:advanced_fast_horizontal_navigation) (off): moves through long poster rows faster.
 - Diagnostics:
@@ -14,6 +17,9 @@ Where: Settings › Advanced.
 - [Reset Settings](setting:tvos_settings_reset_settings): restores the core settings to their defaults.
 
 ## About
+
+![Settings › About › NuvioTV › Check for Updates](images/about-nuviotv-check-for-updates.jpg)
+
 Where: Settings › About.
 - **App Version**, **Latest Version**: the installed version and the newest release.
 - [Check for Updates](setting:release_update_check_toggle): looks on GitHub for a newer NuvioTV release. [Check Now](setting:release_update_check_now) checks right away; [Release Details](setting:release_update_details) shows the release notes and a QR code to download it.
@@ -23,6 +29,9 @@ Where: Settings › About.
 - Open Source: [Licenses & Attributions](setting:about_licenses_attributions), the open-source components and data providers.
 
 ## Sideload Updates (atvloadly)
+
+![Settings › About › Sideload Updates › atvloadly › Use atvloadly](images/about-sideload-updates-atvloadly-use-atvloadly.jpg)
+
 Where: Settings › About › Sideload Updates. For a sideloaded Nuvio: atvloadly is a self-hosted signing server on your network that installs apps on the Apple TV.
 - [Use atvloadly](setting:atvloadly_use): shows Install on the update notice and installs from Check Now.
 - [Server](setting:atvloadly_server): the address of your atvloadly.

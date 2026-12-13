@@ -9,6 +9,9 @@ Some Nuvio features use an AI with your own API key: AI Subtitles (live translat
 Typing a long key with the remote is slow: an iPhone near the Apple TV offers to type for it, so you can paste the key.
 
 ## AI Subtitles
+
+![Settings › Integrations › AI Subtitle Translation › AI Provider › Provider](images/integrations-ai-subtitle-translation-ai-provider-provider.jpg)
+
 Where: Settings › Integrations › AI Subtitles › AI Subtitle Translation. Translates the subtitle you're watching, line by line, while you watch; the original stays on screen until each translation is ready.
 - [Provider](setting:settings_ai_subtitles_provider) (Gemini or OpenRouter), the provider's API key, and [Gemini Model](setting:settings_ai_subtitles_gemini_model) (fast, affordable Gemini and Gemma models) or [OpenRouter Model](setting:settings_ai_subtitles_openrouter_model).
 - [Enable AI Translation](setting:settings_ai_subtitles_enable) (off): when off, no subtitle text leaves this Apple TV.
@@ -17,6 +20,9 @@ Where: Settings › Integrations › AI Subtitles › AI Subtitle Translation. T
 - [Strip Hearing-impaired Annotations](setting:settings_ai_subtitles_strip_annotations) (on): leaves sound and music annotations out of the translation.
 
 ## Surprise Me
+
+![Settings › Integrations › Surprise Me › Tab › Show Surprise Me](images/integrations-surprise-me-tab-show-surprise-me.jpg)
+
 Where: Settings › Integrations › Surprise Me. A tab that suggests movies and series you haven't seen, chosen for your taste, learned from this profile's history, library and Continue Watching.
 - [Show Surprise Me](setting:surprise_me_show_tab): adds the tab to the sidebar or top bar (asks first).
 - Where suggestions come from: [Suggest](setting:surprise_me_content) (All, Movies, Series): with All, more of what you watch most.

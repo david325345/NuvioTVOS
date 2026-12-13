@@ -7,6 +7,9 @@ Where: Settings › Integrations. Play your own files from a NAS, a computer or 
 Everything here is per profile: each profile adds its own servers.
 
 ## SMB (NAS or computer shares)
+
+![Settings › Integrations › SMB › Add Server](images/integrations-smb-add-server.jpg)
+
 For a NAS, a Windows PC or a Mac sharing folders on your network.
 1. [Add Server](setting:smb_add_server) (in the SMB group).
 2. Connection: [Name](setting:smb_display_name;group=smb_connection;page=;editor=smb_edit_server) (shown in Settings and on Home), [Host](setting:smb_host;group=smb_connection;page=;editor=smb_edit_server) (e.g. 192.168.1.10 or nas.local), [Port](setting:smb_port;group=smb_connection;page=;editor=smb_edit_server) (blank for 445).
@@ -37,6 +40,9 @@ The same as Jellyfin, in its own **Emby** group: **Add Server**, the server's UR
 Jellyfin and Emby are read-only: Nuvio plays their files, but doesn't send your progress or watched state back to the server. Your progress is kept by Nuvio (and your trackers) as for any other stream.
 
 ## Plex
+
+![Settings › Integrations › Plex › Sign In with Plex](images/integrations-plex-sign-in-with-plex.jpg)
+
 1. [Sign In with Plex](setting:plex_sign_in): scan the QR code with your phone, or open plex.tv/link on any device, sign in (Google and Apple accounts work) and enter the code shown. **New Code** if it expired.
 2. Nuvio finds the servers of your account, including ones **Shared with you**. Choose the libraries to sync (**Movies**, **TV Shows**).
 3. [Plex Home User](setting:plex_home_user): watch as another member of your Plex Home, with their own access and progress. A protected user needs their **PIN** first. Switching re-syncs the libraries for that user.
@@ -63,6 +69,9 @@ Plex syncs when Nuvio comes back to the foreground (at most every 15 minutes) an
 The Apple TV reaches the server over the network you give it. For SMB and Jellyfin/Emby that's normally your home network (an IP address or a .local name). For a server elsewhere, use an address that works from the Apple TV (a public URL, or a VPN on your router). Plex tries every address the server publishes; "No address for this server answered" means none of them was reachable.
 
 ## Problems
+
+![Settings › Integrations › SMB › Edit Server › Scan › Max Folder Depth](images/integrations-edit-server-scan-max-folder-depth.jpg)
+
 - **SMB server not found**: use the IP address instead of the name, check the port (445), and that the share allows Guest or your user. On a Mac, turn on File Sharing and the user's SMB access.
 - **SMB files missing after a scan**: look at **Unmatched** and **Skipped**: rename unmatched files (title, year, S01E01), raise [Max Folder Depth](setting:smb_max_depth) for deep folder trees. Files under 50 MB are skipped on purpose.
 - **Jellyfin/Emby login is slow to type**: use an API key.

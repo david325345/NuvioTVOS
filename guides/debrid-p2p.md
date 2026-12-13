@@ -3,6 +3,9 @@
 Where: Settings › Integrations › Debrid and P2P BitTorrent.
 
 ## Debrid
+
+![Settings › Integrations › Debrid › Real-Debrid](images/integrations-debrid-real-debrid.jpg)
+
 A debrid service (Real-Debrid, TorBox, Premiumize) downloads torrents on its servers and gives a direct link, so torrent streams start fast without sharing anything from your Apple TV. Most stream add-ons and AIOStreams also take a debrid key in their own configuration; the accounts here are Nuvio's own.
 - [Real-Debrid](setting:tvos_settings_real_debrid): scan the QR code and approve on real-debrid.com.
 - [TorBox](setting:tvos_settings_torbox): link the account in the browser.
@@ -12,6 +15,9 @@ A debrid service (Real-Debrid, TorBox, Premiumize) downloads torrents on its ser
 - [Resolve with](setting:debrid_resolve_with) (with more than one account): which account resolves links.
 
 ### How Nuvio uses your debrid account
+
+![Settings › Integrations › Debrid › Resolve playable links](images/integrations-debrid-resolve-playable-links.jpg)
+
 There are two ways debrid gets into your streams:
 - **Through an add-on or AIOStreams with your key** (Torrentio, Comet, MediaFusion configured with your debrid key): the add-on gives ready links itself; Nuvio's own debrid account isn't used for those.
 - **Through Nuvio's own account** (the accounts here): for torrent streams an add-on gives without debrid (just the torrent), Nuvio asks your debrid service which ones are already cached there. Cached ones show as instant with the service's mark ("1080p TB Instant", RD for Real-Debrid, PM for Premiumize); uncached ones are left out while [Resolve playable links](setting:debrid_enable_title) is on. When you play one, Nuvio adds it to your account and plays the direct link (for a season pack, the right episode's file).
@@ -20,6 +26,9 @@ So with Nuvio's account you can use simple torrent add-ons without putting your 
 [Cloud library](setting:debrid_cloud_library) shows what's already in your TorBox or Premiumize account in Library › Cloud (see the library guide).
 
 ## P2P BitTorrent
+
+![Settings › Integrations › P2P BitTorrent › P2P Torrent Streaming](images/integrations-p2p-bittorrent-p2p-torrent-streaming.jpg)
+
 Plays raw torrents (Torrentio, TPB+ and similar add-ons without debrid) directly on the Apple TV, without a server or debrid.
 - [P2P Torrent Streaming](setting:tvos_settings_p2p_enabled_title): turns it on.
 - [Hide Swarm Stats](setting:tvos_settings_p2p_hide_stats_title): hides the peer and seed counts and speeds while buffering and playing.

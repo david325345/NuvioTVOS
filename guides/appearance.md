@@ -3,11 +3,17 @@
 Where: Settings › Appearance. How Nuvio looks: cards, sidebar, colors, font, language, app icon and custom poster artwork.
 
 ## Card & Poster Style
+
+![Settings › Appearance › Card & Poster Style › Card Size](images/appearance-card-poster-style-card-size.jpg)
+
 - [Card Size](setting:settings_poster_card_size) (default Standard; choices Compact, Dense, Standard, Balanced, Comfort, Large): scales posters and cards on Home, Search, Library and Discover. Smaller fits more titles per row.
 - [Corner Radius](setting:settings_poster_card_radius) (default Classic 16 pt; choices Sharp 0 pt, Subtle 8 pt, Classic 16 pt, Rounded 22 pt, Pill 28 pt): the corners of the cards.
 - [Liquid Glass Cards](setting:tvos_liquid_glass_cards) (on by default): the Apple TV frosted glass effect, reflections and translucent materials on portrait, landscape and episode cards. Turn it off for flat cards (slightly lighter on older Apple TVs).
 
 ## Sidebar
+
+![Settings › Appearance › Sidebar › Top Navigation Bar](images/appearance-sidebar-top-navigation-bar.jpg)
+
 - [Top Navigation Bar](setting:settings_top_navigation) (off by default): the Apple TV top tab bar instead of the sidebar.
 - [Calendar](setting:nav_calendar) (on): shows the Calendar section (upcoming episodes and releases from your library).
 - [Watch Party](setting:nav_watch_party) (on): shows Watch Party in the sidebar.
@@ -16,6 +22,9 @@ Where: Settings › Appearance. How Nuvio looks: cards, sidebar, colors, font, l
 - [Press Back Twice to Exit](setting:tvos_settings_double_back_to_exit) (off): when Back would leave Nuvio, the first press shows a reminder and a second press within 3 seconds leaves.
 
 ## Nuvio Android TV Styling
+
+![Settings › Appearance › Nuvio Android TV Styling › Nuvio Icon Sidebar](images/appearance-nuvio-android-tv-styling-nuvio-icon-sidebar.jpg)
+
 - [Nuvio Icon Sidebar](setting:settings_nuvio_rail) (off): a slim icon rail like Nuvio on Android TV, desktop and mobile, instead of the Apple TV sidebar. Collection pages aren't listed in it.
 - [Continue Watching Perish Animation](setting:appearance_cw_perish_animation) (off): a card dissolves into particles when removed from Continue Watching.
 - [Nuvio Branding](setting:tvos_settings_nuvio_branding) (off): the Nuvio app icon, launch banner, sign-in and profile loading screens as on Android TV. Kept on this Apple TV only.
@@ -25,9 +34,15 @@ Where: Settings › Appearance. How Nuvio looks: cards, sidebar, colors, font, l
 The accent color of focused cards and controls (White, Sky, Emerald, Rose, Amber, Violet): select one of the swatches.
 
 ## App Background
+
+![Settings › Appearance › App Background › AMOLED Mode](images/appearance-app-background-amoled-mode.jpg)
+
 The color behind every screen (Charcoal by default; Black, Midnight, Forest, Plum, Slate, Wine, Ocean, Indigo, Crimson, Rust, Teal). [AMOLED Mode](setting:appearance_amoled_mode) (off) forces pure black, overriding the color. [AMOLED Surfaces](setting:appearance_amoled_surfaces_mode) (off, with AMOLED Mode) also flattens card and row surfaces to black.
 
 ## Font and Language
+
+![Settings › Appearance › Font and Language › App Font](images/appearance-font-and-language-app-font.jpg)
+
 - [App Font](setting:appearance_font) (default Inter; choices Inter, System, Rounded): the typeface of the whole app.
 - [App Language](setting:appearance_language): overrides the Apple TV's language for Nuvio. Nuvio is translated into many languages; texts not translated yet appear in English.
 

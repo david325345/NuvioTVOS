@@ -3,6 +3,9 @@
 Where: Settings › Layout & Discovery. How Home, the details page, search and Continue Watching look and behave, which catalogs show and in which order, and collections.
 
 ## Home Layout
+
+![Settings › Layout › Home Layout › Layout](images/layout-discovery-home-layout-layout.jpg)
+
 - [Layout](setting:tvos_layout_layout) (default Modern; choices Modern, Grid View, Compact): Modern and Compact show catalogs as rows; Grid View shows each catalog as a poster grid.
 - [Grid Rows](setting:tvos_layout_grid_rows) (default 3, 1–10, Grid View only): rows of posters per catalog.
 - [Grid Items Per Row](setting:tvos_layout_grid_items_per_row) (default 7; 4–20, or See All to page through the whole catalog; Grid View only).
@@ -15,10 +18,16 @@ Where: Settings › Layout & Discovery. How Home, the details page, search and C
 - [Landscape Posters](setting:layout_landscape_posters) (off): landscape cards instead of portrait in the Modern layout.
 
 ## Focused Poster
+
+![Settings › Layout › Focused Poster › Expand Focused Poster to Backdrop](images/layout-discovery-focused-poster-expand-focused-poster-to-backdrop.jpg)
+
 - [Expand Focused Poster to Backdrop](setting:tvos_settings_expand_focused_poster_to_backdrop) (on): a focused poster grows into a backdrop card after a moment.
 - [Backdrop Expand Delay](setting:tvos_settings_backdrop_expand_delay) (default 3 s, 0–10): how long before it grows.
 
 ## Continue Watching
+
+![Settings › Layout › Continue Watching › Continue Watching Row](images/layout-discovery-continue-watching-continue-watching-row.jpg)
+
 Selecting a Continue Watching card resumes it. Hold Select on the card for more: **Go to details** (the details page instead of the streams), **Play manually** (choose the stream), **Start from beginning**, **Remove**. There is no setting that makes a plain press open the details page.
 - [Continue Watching Row](setting:tvos_settings_continue_watching_row) (on): shows the row on Home.
 - [Landscape Cards](setting:layout_cw_landscape) (off): wide cards in the row.
@@ -30,15 +39,24 @@ Selecting a Continue Watching card resumes it. Hold Select on the card for more:
 Which service fills Continue Watching (Nuvio Sync, Trakt, Simkl, MDBList, WeTrakr) is chosen in Settings › Integrations › Continue Watching & Scrobbling (see the trackers guide).
 
 ## Cards on Home
+
+![Settings › Integrations › Anime Integrations › AniList › Home and Search › Find on AniList](images/integrations-anime-integrations-anilist-home-and-search-find-on-anilist.jpg)
+
 Hold Select on a catalog card (not Continue Watching) for: **Go to details**, **Mark as watched** / **Mark as unwatched**, **Add to library** (or **Remove**), **Refresh Catalog** (reload that row now), and for anime [Find on AniList](setting:settings_anilist_find_in_menu), [Find on MyAnimeList](setting:settings_mal_find_in_menu), [Find on Kitsu](setting:settings_kitsu_find_in_menu). A card can show **Watched** or "Watched 3 times", and **Shuffle On** on a series playing in shuffle.
 
 ## Calendar
+
+![Settings › Layout › Calendar › Today Row](images/layout-discovery-calendar-today-row.jpg)
+
 - [Today Row](setting:settings_calendar_today_row) (on): a Home row with the episodes, anime and movies that come out today for the titles you follow in the calendar. Uses TMDB (needs TMDB turned on with a key). The calendar itself is in the calendar guide.
 
 ## Live TV
 - [Show Live TV on Home](setting:iptv_show_home_row;group=nav_live_tv) (on, only with Live TV set up): favourite and recent channels and portal VOD rows on Home.
 
 ## Discovery
+
+![Settings › Layout › Discovery › Search Style](images/layout-discovery-discovery-search-style.jpg)
+
 - [Search Style](setting:tvos_layout_search_style) (default Netflix; choices Netflix, Classic, Native, Grid): Netflix uses the tvOS keyboard with a title list beside the posters; Classic the system keyboard over a full-width grid; Native the one-row linear keyboard; Grid the side-by-side multi-row keyboard.
 - [Prefer Add-on Artwork in Search](setting:layout_prefer_addon_artwork_in_search) (on): keeps the add-ons' own artwork instead of Cinemeta or TMDB posters.
 - [Discover Entry](setting:tvos_layout_discover_entry) (default Search; choices Search, Off): where Discover appears.
@@ -46,6 +64,9 @@ Hold Select on a catalog card (not Continue Watching) for: **Go to details**, **
 - [Show Full Release Dates](setting:tvos_layout_full_dates) (on): exact dates where the metadata has them.
 
 ## Details Page
+
+![Settings › Layout › Details Page › Action Buttons Below Info](images/layout-discovery-details-page-action-buttons-below-info.jpg)
+
 - [Action Buttons Below Info](setting:tvos_settings_details_actions_below_info) (off): the Play and action buttons under the information and synopsis.
 - [Focused Button Title](setting:tvos_settings_details_focused_button_title): only the focused action button is white and shows its title; the others show their icon.
 - [Show Poster](setting:tvos_settings_details_poster) (off): the poster beside the information.
@@ -53,10 +74,16 @@ Hold Select on a catalog card (not Continue Watching) for: **Go to details**, **
 - [Details Sections](setting:tvos_settings_details_sections) (Manage): turn on or off and reorder the sections (Cast, More Like This, Episodes…). [Reset](setting:action_reset;group=tvos_settings_details_sections) restores the default order and visibility.
 
 ## Episode Spoilers
+
+![Settings › Layout › Episode Spoilers › Blur Unwatched Episodes](images/layout-discovery-episode-spoilers-blur-unwatched-episodes.jpg)
+
 - [Blur Unwatched Episodes](setting:settings_meta_blur_unwatched_episodes), [Hide Unwatched Descriptions](setting:tvos_settings_hide_unwatched_descriptions), [Hide Unwatched Titles](setting:tvos_settings_hide_unwatched_titles) (all off): hide spoilers of episodes not watched yet (titles become episode numbers).
 - [Reveal Next Episode](setting:tvos_settings_reveal_next_episode) (off): shows the next episode's details once the one before it is watched.
 
 ## Home Catalogs
+
+![Settings › Layout › Home Catalogs › Refresh All Catalogs](images/layout-discovery-home-catalogs-home-catalogs-refresh-all-catalogs.jpg)
+
 Where: Settings › Layout & Discovery › Home Catalogs (Manage). Every catalog row from your add-ons and integrations.
 - Each catalog can be moved, hidden or renamed in the list.
 - A Plex collection pinned to Home can get its own title: [Rename Row](setting:=Rename%20Row) ("Custom title on Home"); the arrow back restores Plex's name.
@@ -66,6 +93,9 @@ Where: Settings › Layout & Discovery › Home Catalogs (Manage). Every catalog
 - "No rows recorded yet" or "No catalogs recorded yet": open Home once so Nuvio sees the catalogs.
 
 ## Collections
+
+![Settings › Layout › Collections › New Collection](images/layout-discovery-collections-new-collection.jpg)
+
 Where: Settings › Layout & Discovery › Collections (Manage). A collection is a folder card on Home that holds catalogs (tabs) from add-ons, TMDB, Trakt lists or MDBList lists. Step by step, with import, sync and problems, in the collections guide.
 - [New Collection](setting:tvos_settings_new_collection): creates one. [Templates](setting:=Templates) (Collection Templates): ready-made collections you can adjust, then add to Home: **Streaming Services** (Netflix, Disney+, Prime Video, Apple TV+, Max, Hulu, Paramount+, Peacock, Crunchyroll, with their logos), **Studios & Franchises** (A24, HBO, Pixar, Marvel, DC…), **Discover by Genre** and **Asian Film & Series**. This is how to get Netflix/Disney-style rows on Home. [Import](setting:action_import) and [Export](setting:tvos_settings_export): share collections as a file or URL; community sites such as Kaptain's Collection (kaptain.stream) and Xperience (xperience-app.com) build collections in a browser and give a file or link to import here.
 - For each collection: [Home](setting:nav_home) shows it on Home; [Collection pages in sidebar](setting:collection_home_sidebar_title) gives each folder a page in the sidebar with your Home layout.
