@@ -2,7 +2,8 @@
 # Pictures for the guides (fork only): opens Nuvio in a tvOS simulator at each setting of a
 # list (`-NuvioGuideShot`, see GuideShot.swift) and saves a picture of it (JPEG, 1600 wide).
 #   scripts/guide-shots.sh <NuvioTV.app> <list.tsv> <output folder> <simulator udid> [originals folder]
-# The list: one shot per line, "name<TAB>setting link or category<TAB>seconds to wait"
+# The list: one shot per line, "name<TAB>setting link or category<TAB>seconds to wait", and
+# what to switch on first if the row shows only then ("<TAB>p2p,grid", GuideShot.applySetup)
 # (scripts/guide-shots-list.py makes it). With GUIDE_SHOTS_PUSH (a git URL), the folder goes to
 # its guide-shots-out branch (or GUIDE_SHOTS_BRANCH) every 40 pictures, so they can be looked at while the rest are taken.
 # The screenshots themselves (PNG, as the simulator takes them) go to the originals folder.
@@ -32,14 +33,16 @@ xcrun simctl install "$udid" "$app"
 outcome_file="$(xcrun simctl get_app_container "$udid" "$bundle" data 2>/dev/null || echo /nonexistent)/Library/Caches/guide-shot.txt"
 echo "Outcomes: $outcome_file"
 count=0
-while IFS=$'\t' read -r name target wait || [ -n "${name:-}" ]; do
+while IFS=$'\t' read -r name target wait setup || [ -n "${name:-}" ]; do
   [[ -z "${name:-}" || "$name" == \#* ]] && continue
   echo "· $name ($target)"
   xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
   rm -f "$outcome_file"
   sleep 1
   # One that fails doesn't stop the rest.
-  if ! xcrun simctl launch "$udid" "$bundle" -NuvioGuideShot "$target" >/dev/null; then
+  extra=()
+  if [ -n "${setup:-}" ]; then extra=(-NuvioGuideShotSetup "$setup"); fi
+  if ! xcrun simctl launch "$udid" "$bundle" -NuvioGuideShot "$target" ${extra[@]+"${extra[@]}"} >/dev/null; then
     echo "::warning::$name: Nuvio didn't launch."
     continue
   fi

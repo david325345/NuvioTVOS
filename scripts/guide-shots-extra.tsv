@@ -1,0 +1,19 @@
+integrations-mdblist-ratings-badges-api-key-mdblist-setup-mdblist-api-key	settings_mdblist_api_key	26
+integrations-tmdb-modules-basic-info	settings_tmdb_module_basic_info	26
+integrations-tmdb-modules-details	settings_tmdb_module_details	26
+integrations-tmdb-modules-trailers	settings_tmdb_module_trailers	26
+layout-discovery-stream-list-hide-add-on-name	tvos_settings_stream_list_hide_addon_name	26
+layout-discovery-stream-list-manage-badges-add-on-logo	tvos_settings_addon_logo	27
+layout-discovery-home-layout-grid-items-per-row	tvos_layout_grid_items_per_row	25	grid
+layout-discovery-home-layout-grid-rows	tvos_layout_grid_rows	25	grid
+layout-discovery-collections-collections-home	nav_home	26	collection
+layout-discovery-collections-collections-collection-pages-in-sidebar	collection_home_sidebar_title	26	collection
+layout-discovery-top-shelf-trailers	tvos_settings_topshelf_trailers	25	topshelf
+playback-audio-video-processing-audio-processing-loudness-target	tvos_settings_loudness_target	26	loudness
+playback-audio-video-processing-disk-cache-disk-cache-limit	tvos_settings_disk_cache_limit	26	diskcache
+playback-audio-video-processing-video-processing-dual-layer-route	tvos_settings_dual_layer_route	26	duallayer
+integrations-p2p-bittorrent-cache-storage-limit	tvos_settings_p2p_cache_limit_title	25	p2p
+integrations-p2p-bittorrent-clear-torrent-cache	tvos_settings_p2p_clear_cache_title	25	p2p
+integrations-p2p-bittorrent-hide-swarm-stats	tvos_settings_p2p_hide_stats_title	25	p2p
+integrations-custom-size-gb	usenet_disk_read_ahead_custom_title	25	readahead
+appearance-custom-poster-url-poster-url-clear-custom-poster-url	=Clear%20Custom%20Poster%20URL	26	poster

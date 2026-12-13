@@ -17,6 +17,48 @@ enum GuideShot {
 
     static var isActive: Bool { target != nil }
 
+    /// What to switch on before the picture, for rows that only show then:
+    /// `-NuvioGuideShotSetup p2p,grid` (names below). It stays on for the pictures after it.
+    static let setup: [String] = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-NuvioGuideShotSetup"), index + 1 < arguments.count else { return [] }
+        return arguments[index + 1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+    }()
+
+    /// Written before Settings is built, to the shared settings and the profile's.
+    @MainActor static func applySetup() {
+        let stores = ProfileSettings.current === UserDefaults.standard
+            ? [UserDefaults.standard] : [UserDefaults.standard, ProfileSettings.current]
+        func turnOn(_ key: String) { stores.forEach { $0.set(true, forKey: key) } }
+        for name in setup {
+            switch name {
+            case "grid": stores.forEach { $0.set("Grid View", forKey: SettingsKey.homeLayout) }
+            case "loudness": turnOn(SettingsKey.loudnessNormalizer)
+            case "diskcache": turnOn(SettingsKey.hybridDiskCacheEnabled)
+            case "duallayer": turnOn(SettingsKey.preferDualLayerDolbyVision)
+            case "p2p":
+                turnOn(SettingsKey.p2pEnabled)
+                turnOn(SettingsKey.p2pConsentAccepted)
+            case "readahead": // A size that isn't one of the choices: Custom.
+                stores.forEach {
+                    UsenetSettings.setDiskReadAhead(true, store: $0)
+                    UsenetSettings.setDiskReadAheadSizeMB(3_072, store: $0)
+                }
+            case "poster":
+                stores.forEach { $0.set("https://example.com/posters/{imdb_id}.jpg", forKey: SettingsKey.customPosterURLPattern) }
+            case "topshelf":
+                var configuration = TopShelfConfiguration.load()
+                configuration.isEnabled = true
+                configuration.style = .carouselDetails
+                TopShelfConfiguration.save(configuration)
+            case "collection":
+                CollectionsStore.saveLocalEdit([["id": "guide-weekend", "title": "Weekend Movies", "folders": []]])
+            default:
+                report("unknown setup \(name)")
+            }
+        }
+    }
+
     /// What became of the jump (reached, stand-in, not shown…), for the list of pictures:
     /// `scripts/guide-shots.sh` reads it from Caches after each picture. Each one is added
     /// to the ones before, with when it happened ("reached 9.1; built again 11.4; reached 13.0"),

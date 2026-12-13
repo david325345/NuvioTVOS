@@ -1044,6 +1044,7 @@ struct ContentView: View {
         .onAppear {
             // Pictures for the guides: straight to Settings, nothing in front of it.
             if GuideShot.isActive, !resolvedInitialScreen {
+                GuideShot.applySetup()
                 resolvedInitialScreen = true
                 selectedTab = .settings
                 activeScreen = .main
