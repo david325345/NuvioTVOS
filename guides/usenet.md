@@ -46,12 +46,15 @@ Always check your indexer's rules: some forbid streaming tools whatever the addr
 3. Authentication: [Username](setting:smb_username;group=smb_authentication;page=;editor=usenet_edit_server) and [Password](setting:smb_password;group=smb_authentication;page=;editor=usenet_edit_server) (stored on this Apple TV).
 4. [Connections](setting:usenet_connections) (up to 100, at most what your plan allows): a good start is one per 10 Mbit/s of your internet line: 20 for 200 Mbit/s, 50 for 500 Mbit/s. More only helps until the line is full.
 5. [Priority](setting:usenet_priority): 1 is asked first. Servers with the same priority share the downloading; a lower one is a backup for articles the others lack (a block account). [Use This Server](setting:usenet_enabled) turns a server on or off.
-6. Run **Tune** on the server's row (below).
+6. Run [Tune](setting:usenet_tune) on the server's row (below).
 7. Add something that searches: the Usenet Direct plugin (Settings › Integrations › Plugins) or AIOStreams with Newznab add-ons and the NNTP service.
 8. Open a movie or an episode: Usenet streams are in the stream list. Select one to play.
 
 ## Tune
-**Tune** (on a server's row) finds how many connections your plan accepts, then measures which port and how many connections download fastest, with a public test file. It takes a minute or two and uses data; **Apply** saves the result.
+
+![Settings › Integrations › Usenet › Tune (on a server's row)](images/integrations-tune.jpg)
+
+[Tune](setting:usenet_tune) (on a server's row) finds how many connections your plan accepts, then measures which port and how many connections download fastest, with a public test file. It takes a minute or two and uses data; **Apply** saves the result.
 
 ## Servers from an add-on
 
@@ -64,8 +67,8 @@ An add-on can send its own servers with each stream (AIOStreams' NNTP service do
 ![Settings › Integrations › Usenet › Performance Profile](images/integrations-usenet-performance-profile.jpg)
 
 - [Performance Profile](setting:usenet_profile_title) (default Balanced; Low Memory 32 MB, Balanced 64 MB, High Throughput 128 MB): memory for buffered articles and how far ahead to read.
-- **Read Ahead on Disk** (on): downloads ahead of playback into the Apple TV's cache, so skipping forward doesn't wait and a slow line builds a buffer; kept until playback ends. Off: memory only.
-- **Disk Read-Ahead Size** (default 1 GB; 512 MB, 1, 2, 4, 8 GB or Custom): 2 GB is about 6 minutes of a 1080p Blu-ray remux. **Custom Size (GB)**: 0.25 to 64 GB. It grows only while more than 1 GB of the Apple TV is free (**Free on This Apple TV** shows how much).
+- [Read Ahead on Disk](setting:usenet_disk_read_ahead_title) (on): downloads ahead of playback into the Apple TV's cache, so skipping forward doesn't wait and a slow line builds a buffer; kept until playback ends. Off: memory only.
+- [Disk Read-Ahead Size](setting:usenet_disk_read_ahead_size_title) (default 1 GB; 512 MB, 1, 2, 4, 8 GB or Custom): 2 GB is about 6 minutes of a 1080p Blu-ray remux. [Custom Size (GB)](setting:usenet_disk_read_ahead_custom_title): 0.25 to 64 GB. It grows only while more than 1 GB of the Apple TV is free (**Free on This Apple TV** shows how much).
 - [Speed Limit](setting:usenet_speed_limit_title) (default no limit; 200, 100, 50 or 25 Mbit/s): caps downloads while playing so buffering doesn't fill your line. 1080p needs about 5–10 Mbit/s, a 4K remux up to 80.
 - [Requests per Connection](setting:usenet_pipeline_title) (default 1; 2 or 4): asks each connection for several articles at once. Helps with few connections or a distant server.
 - [Check Availability on Usenet](setting:usenet_auto_check_title) (default Off; first 3, 5, 10 or All): when the stream list opens, those Usenet streams are checked on your servers and each card shows the result. Each check downloads the NZB, which counts against the indexer's download limit.
@@ -84,10 +87,10 @@ Not playable: zip archives, files compressed inside their archive, and passworde
 
 ## Starting time
 A Usenet stream starts in a few seconds; a big release (a 30–60 GB remux) can take 15–20 seconds. Before playing, Nuvio downloads the NZB from the indexer, reads the release's first articles to find the video (inside RAR or 7z volumes, or behind random names), and the player then reads the file's start and end (its index) before the first picture. Ways to make it quicker:
-- Run **Tune**, and use as many connections as the plan allows.
 
-![Settings › Integrations › Usenet › Requests per Connection](images/integrations-usenet-requests-per-connection.jpg)
+![Settings › Integrations › Usenet › Tune (on a server's row)](images/integrations-tune.jpg)
 
+- Run [Tune](setting:usenet_tune), and use as many connections as the plan allows.
 - [Requests per Connection](setting:usenet_pipeline_title) 2 or 4 when the server is far away.
 - Choose a smaller release (a WEB-DL instead of a remux) when you don't need the remux.
 - The second start of the same release is quicker: Nuvio keeps used NZBs for 14 days and remembers where the player read.

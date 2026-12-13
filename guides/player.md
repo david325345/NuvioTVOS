@@ -34,8 +34,11 @@ With [Enable InSight](setting:tvos_settings_enable_insight) on (Settings › Pla
 With the **Picture in Picture** button on (Settings › Playback › Player Buttons), the video keeps playing in a small window while you browse.
 
 ## When it ends
-- A series: **Next Episode** with a countdown when **Auto-Play Next Episode** is on (Settings › Playback); "Not Yet" or Back cancels it ("Auto-Play cancelled").
-- A movie or a series' last episode: with **Post-Play Recommendations** on, "Recommended for You" / "Because you watched …" with a trailer preview, and **Play**, **Details**, **Select Stream Manually** or **Close**.
+
+![Settings › Playback › Playback Behavior › Auto-Play Next Episode](images/playback-playback-behavior-auto-play-next-episode.jpg)
+
+- A series: **Next Episode** with a countdown when [Auto-Play Next Episode](setting:tvos_settings_auto_play_next_episode) is on (Settings › Playback); "Not Yet" or Back cancels it ("Auto-Play cancelled").
+- A movie or a series' last episode: with [Post-Play Recommendations](setting:tvos_settings_post_play_recommendations) on, "Recommended for You" / "Because you watched …" with a trailer preview, and **Play**, **Details**, **Select Stream Manually** or **Close**.
 
 ## The player's settings
 Tabs: **Titles**, **Subtitles**, **Audio**, **Speed**, **Picture**, **Gestures**, and **Options**.
@@ -66,7 +69,10 @@ Playback speed.
 How the video fills the screen: **Fit** (whole frame, black bars), **Auto Crop** (zooms past black bars painted into the video), **Fill** (crops the edges), **Zoom** (a little, to reduce black bars), **Stretch**.
 
 ### Playback Engine
-**AetherEngine** ("Native & hardware decode", with Dolby Vision and HDR, and the only one with Audio and Video Processing) or **MPVKit** ("Compatibility player") for a file the first one plays badly. The default is **Player Engine** in Settings › Playback (Auto tries AetherEngine and falls back to MPVKit once).
+
+![Settings › Playback › Player & Audio/Video › Player Engine](images/playback-player-audio-video-player-engine.jpg)
+
+**AetherEngine** ("Native & hardware decode", with Dolby Vision and HDR, and the only one with Audio and Video Processing) or **MPVKit** ("Compatibility player") for a file the first one plays badly. The default is [Player Engine](setting:tvos_settings_player_engine) in Settings › Playback (Auto tries AetherEngine and falls back to MPVKit once).
 
 ### Gestures
 Extra Siri Remote touchpad gestures for the player, off until you turn them on here (per profile). The ready-made ones keep clear of what the player already does:
