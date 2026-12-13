@@ -260,6 +260,10 @@ enum TVHomeCardIdentity {
         "\(rowID)\u{1}placeholder:\(index)"
     }
 
+    static func isPlaceholderKey(_ key: String) -> Bool {
+        key.contains("\u{1}placeholder:")
+    }
+
     static func uniqueTitles(_ items: [NuvioMeta]) -> [NuvioMeta] {
         var seen = Set<String>()
         return items.filter { seen.insert(titleID($0)).inserted }
@@ -299,6 +303,73 @@ enum TVHomeFocusRestoration {
     }
 }
 
+enum TVHomeFocusChangeDecision: Equatable {
+    case accept(clearingPending: Bool)
+    case deferPending(String)
+    case ignorePending
+}
+
+enum TVHomeInitialFocusResolution {
+    /// Resolves a focus key targeting an ephemeral loading placeholder to its
+    /// row's current real card once that row has finished loading. Returns `nil`
+    /// while the placeholder row itself is still active or no real card exists.
+    static func resolvedVanishedPlaceholderTarget(
+        from key: String,
+        rows: [TVHomeFocusRow],
+        preferredIndexForRow: (String) -> Int = { _ in 0 }
+    ) -> String? {
+        guard TVHomeCardIdentity.isPlaceholderKey(key) else { return nil }
+        let row = rows.filter { key.hasPrefix("\($0.id)\u{1}") }
+            .max { $0.id.count < $1.id.count }
+        guard let target = TVHomeFocusRestoration.target(
+            saved: key,
+            rows: rows,
+            preferredIndex: row.map { preferredIndexForRow($0.id) } ?? 0
+        ),
+        target != key,
+        !TVHomeCardIdentity.isPlaceholderKey(target) else {
+            return nil
+        }
+        return target
+    }
+
+    static func decideFocusChange(
+        newValue: String,
+        pendingInitialFocusCardKey: String?,
+        didPrepareInitialFocusViewport: Bool,
+        lastFocusedCardID: String?,
+        rows: [TVHomeFocusRow],
+        preferredIndexForRow: (String) -> Int = { _ in 0 }
+    ) -> TVHomeFocusChangeDecision {
+        if let pending = pendingInitialFocusCardKey {
+            if pending == newValue {
+                return .accept(clearingPending: true)
+            }
+            if resolvedVanishedPlaceholderTarget(
+                from: pending,
+                rows: rows,
+                preferredIndexForRow: preferredIndexForRow
+            ) == newValue {
+                return .accept(clearingPending: true)
+            }
+            return .ignorePending
+        }
+        if !didPrepareInitialFocusViewport,
+           let saved = lastFocusedCardID,
+           saved != newValue {
+            if resolvedVanishedPlaceholderTarget(
+                from: saved,
+                rows: rows,
+                preferredIndexForRow: preferredIndexForRow
+            ) == newValue {
+                return .accept(clearingPending: false)
+            }
+            return .deferPending(saved)
+        }
+        return .accept(clearingPending: false)
+    }
+}
+
 /// Which card may conclude an overlay return. While the one-card lock is
 /// held, only the restored card is an eligible focus target, so a neighbouring
 /// card that wins native focus during the return transition must never be
@@ -321,6 +392,54 @@ enum TVHomeOverlayFocusRestore {
         restoringCardID == cardKey
             && acknowledgedNativeCardID == cardKey
             && isTarget(cardKey, restoringCardID: restoringCardID, lockedCardID: lockedCardID)
+    }
+
+    /// A visible (non-fullscreen) `isEnabled: false -> true` edge should only start
+    /// an overlay focus lock if a visible overlay was actually presented while Home
+    /// was active (or a restore target was explicitly captured), never on a tab switch.
+    static func shouldRestoreVisibleOverlayDismissal(
+        visiblePresentationID: Int,
+        restoredPresentationID: Int?,
+        hasCapturedRestoreCard: Bool
+    ) -> Bool {
+        if hasCapturedRestoreCard { return true }
+        guard visiblePresentationID > 0 else { return false }
+        return restoredPresentationID != visiblePresentationID
+    }
+}
+
+/// Where focus goes on Home when Details or the player closes.
+enum TVHomeOverlayReturn: Equatable {
+    /// The hero's Play button, on the slide that was showing.
+    case gridHero
+    case card(String)
+    /// Nothing saved: focus goes where tvOS puts it.
+    case none
+
+    /// The card to give focus back to when Details or the player closes: the card passed in,
+    /// else the focused card, else the last card used. Nil when the grid hero opened it, since
+    /// the hero has no card.
+    static func savedCardID(
+        openedFromGridHero: Bool,
+        restoreCardID: String?,
+        focusedCardID: String?,
+        lastFocusedCardID: String?
+    ) -> String? {
+        guard !openedFromGridHero else { return nil }
+        return restoreCardID ?? focusedCardID ?? lastFocusedCardID
+    }
+
+    static func target(
+        openedFromGridHero: Bool,
+        overlayRestoreCardID: String?,
+        pendingCardID: String?,
+        lastFocusedCardID: String?
+    ) -> TVHomeOverlayReturn {
+        if openedFromGridHero { return .gridHero }
+        if let cardID = overlayRestoreCardID ?? pendingCardID ?? lastFocusedCardID {
+            return .card(cardID)
+        }
+        return .none
     }
 }
 
@@ -606,7 +725,7 @@ extension TVLoadingCatalogRow: Equatable {
             && lhs.showAddonName == rhs.showAddonName
             && lhs.showsSharedLoadingSpinner == rhs.showsSharedLoadingSpinner
             && lhs.horizontalEdgeInset == rhs.horizontalEdgeInset
-            && lhs.initialScrollIndex == rhs.initialScrollIndex
+        // `initialScrollIndex` is left out: it only seeds `scrollIndex` (see `TVCatalogRow`).
     }
 }
 
@@ -621,6 +740,15 @@ struct TVCatalogRow: View {
     /// Passed in (not read from the environment) so the `.equatable()` wrapper invalidates the
     /// cached row — and its strip height — when the card-size setting changes live.
     var cardSizeRaw: String = AppCardStyle.defaultCardSizeRaw
+    /// Forces the row's layout mode (card size/spacing/strip height) regardless of the global
+    /// `homeLayout` setting. Used by the Collection view, where a folder in Rows mode stays
+    /// Modern/Compact even when Home's own preference is Grid View. `nil` follows the setting.
+    var layoutModeOverride: String? = nil
+    /// Leading inset of the first card inside the row, in the row's own coordinate space. Home
+    /// sits inside the horizontal safe area and uses `TVLayout.rowLeading`; a full-bleed host
+    /// (the Collection view) passes its own padding so the first card lands at the same physical
+    /// x as Home.
+    var cardLeading: CGFloat = TVLayout.rowLeading
     let items: [NuvioMeta]
     var progressByItemId: [String: ContinueWatchingItem] = [:]
     /// IDs whose actual next episode follows the furthest watched guide entry.
@@ -670,7 +798,9 @@ struct TVCatalogRow: View {
     @ObservedObject private var cardDisintegration = CardDisintegration.shared
     @State private var stagedCardCount = 0
     @State private var cardStaging = TVRowCardStaging()
-    @AppStorage(SettingsKey.homeLayout) private var homeLayout = "Modern"
+    @AppStorage(SettingsKey.homeLayout) private var homeLayoutSetting = "Modern"
+    /// The layout mode the row actually draws with: the caller's override, else the setting.
+    private var homeLayout: String { layoutModeOverride ?? homeLayoutSetting }
     @AppStorage(SettingsKey.posterLabels) private var posterLabels = false
     @AppStorage(SettingsKey.theme) private var theme = SettingsAccent.white.rawValue
     @AppStorage(SettingsKey.smoothFocus) private var smoothFocus = true
@@ -765,7 +895,7 @@ struct TVCatalogRow: View {
                                 )
                         }
                     }
-                    .padding(.leading, TVLayout.rowLeading)
+                    .padding(.leading, cardLeading)
                     .offset(y: 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .zIndex(1)
@@ -838,15 +968,18 @@ struct TVCatalogRow: View {
 
     private func applyFocusRequest(_ request: TVHomeRowFocusRequest?) {
         guard ownsCardFocus, let key = request?.cardKey else { return }
+        var transaction = Transaction()
+        transaction.animation = nil
+        transaction.disablesAnimations = true
         if ownCardFocus == key {
-            ownCardFocus = nil
+            withTransaction(transaction) { ownCardFocus = nil }
             DispatchQueue.main.async {
                 if ownCardFocus == nil {
-                    ownCardFocus = key
+                    withTransaction(transaction) { ownCardFocus = key }
                 }
             }
         } else {
-            ownCardFocus = key
+            withTransaction(transaction) { ownCardFocus = key }
         }
     }
 
@@ -997,7 +1130,7 @@ struct TVCatalogRow: View {
         // Cards are built this far past the strip's right edge too.
         let buildRoom = Self.cardBuildRoom(layoutMode: rowHomeLayout, tileShape: rowTileShape, scale: cardSizeScale)
         // Where the cards start, under the row's title, in the strip's own coordinates.
-        let titleLeading = horizontalEdgeInset + TVLayout.rowLeading
+        let titleLeading = horizontalEdgeInset + cardLeading
         // Room after the last card, so it too comes under the title, as in Nuvio's rows. The
         // scroll view is `buildRoom` wider than the strip, so the room is too: the row still
         // stops with its last card under the title.
@@ -1188,6 +1321,7 @@ enum TVContinueWatchingCardLabels {
             String(item.lastWatchedAt.timeIntervalSinceReferenceDate),
             item.isUpNext == true ? "u" : "",
             item.upNextSeedSeason.map(String.init) ?? "",
+            String(AppLocaleManager.shared.revision),
         ].joined(separator: "\u{1f}")
         let now = ProcessInfo.processInfo.systemUptime
         if let cached = cache[key], now - cached.at < lifetime {
@@ -1203,9 +1337,14 @@ enum TVContinueWatchingCardLabels {
 extension TVCatalogRow: Equatable {
     static func == (lhs: TVCatalogRow, rhs: TVCatalogRow) -> Bool {
         guard lhs.id == rhs.id,
-              lhs.initialScrollIndex == rhs.initialScrollIndex,
+              // `initialScrollIndex` is left out. Home passes back the position this row
+              // reported through `onScrollIndexChange`, so after each move along the row it came
+              // back changed, and the row and its visible cards were rebuilt for a position the
+              // row already holds in `scrollIndex`. A row built anew still starts from it.
               lhs.customPosterScreen == rhs.customPosterScreen,
               lhs.landscapeFocusedId == rhs.landscapeFocusedId,
+              lhs.layoutModeOverride == rhs.layoutModeOverride,
+              lhs.cardLeading == rhs.cardLeading,
               lhs.suppressFocusAnimations == rhs.suppressFocusAnimations,
               lhs.horizontalEdgeInset == rhs.horizontalEdgeInset,
               lhs.cardSizeRaw == rhs.cardSizeRaw,
@@ -1305,10 +1444,24 @@ enum TVHomeGridLayout: ScalablePosterMetrics {
     /// Inset inside tvOS's 80pt safe area (80 + 61 = 141pt from screen edges) to center the 7-column grid symmetrically.
     static let horizontalPadding: CGFloat = 61
 
+    /// Columns that actually fit at the current card size: the user's items-per-row
+    /// is the count at standard (1.0) scale; larger cards reflow into fewer columns
+    /// so the fixed-width grid block never overflows the standard content width
+    /// (same helper the See All / Discover / Search grids use). Equals
+    /// `clampedItemsPerRow` exactly at scale 1.0.
+    static func effectiveItemsPerRow(_ itemsPerRow: Int, scale: CGFloat) -> Int {
+        AppCardStyle.columnsFitting(
+            standardCount: clampedItemsPerRow(itemsPerRow),
+            baseWidth: posterWidth,
+            gap: itemSpacing,
+            scale: scale
+        )
+    }
+
     static func gridColumns(itemsPerRow: Int = defaultItemsPerRow, scale: CGFloat = 1.0) -> [GridItem] {
         Array(
             repeating: GridItem(.fixed(scaledWidth(scale)), spacing: itemSpacing, alignment: .top),
-            count: clampedItemsPerRow(itemsPerRow)
+            count: effectiveItemsPerRow(itemsPerRow, scale: scale)
         )
     }
 
@@ -1325,7 +1478,7 @@ enum TVHomeGridLayout: ScalablePosterMetrics {
     }
 
     static func gridContentWidth(itemsPerRow: Int = defaultItemsPerRow, scale: CGFloat = 1.0) -> CGFloat {
-        let count = clampedItemsPerRow(itemsPerRow)
+        let count = effectiveItemsPerRow(itemsPerRow, scale: scale)
         return CGFloat(count) * scaledWidth(scale) + CGFloat(count - 1) * itemSpacing
     }
 
@@ -1637,7 +1790,7 @@ struct TVHomeCatalogBrowseView: View {
                         .font(.system(size: 42, weight: .bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
-                    Text("1 catalog")
+                    Text(L10n.string("collection_catalog_count_one", fallback: "1 catalog"))
                         .font(.system(size: 20, weight: .medium))
                         .foregroundColor(.white.opacity(0.55))
                 }
@@ -1795,7 +1948,7 @@ struct TVHomeCatalogBrowseView: View {
                 ).browse(source, cursor: cursor)
                 guard !Task.isCancelled, collectionPageGeneration == generation,
                       CollectionsStore.activeProfileId == profileID else { return }
-                let pagination = CollectionFolderBrowseView.calculatePagination(
+                let pagination = CollectionHomeModel.calculatePagination(
                     page: page, source: source, requestedCursor: cursor
                 )
                 var seen = Set(items.map(\.homeTitleIdentity))
@@ -1903,15 +2056,18 @@ struct TVCollectionFolderRow: View {
 
     private func applyFocusRequest(_ request: TVHomeRowFocusRequest?) {
         guard ownsCardFocus, let key = request?.cardKey else { return }
+        var transaction = Transaction()
+        transaction.animation = nil
+        transaction.disablesAnimations = true
         if ownCardFocus == key {
-            ownCardFocus = nil
+            withTransaction(transaction) { ownCardFocus = nil }
             DispatchQueue.main.async {
                 if ownCardFocus == nil {
-                    ownCardFocus = key
+                    withTransaction(transaction) { ownCardFocus = key }
                 }
             }
         } else {
-            ownCardFocus = key
+            withTransaction(transaction) { ownCardFocus = key }
         }
     }
 
@@ -2144,7 +2300,7 @@ struct TVCollectionFolderRow: View {
 extension TVCollectionFolderRow: Equatable {
     static func == (lhs: TVCollectionFolderRow, rhs: TVCollectionFolderRow) -> Bool {
         guard lhs.id == rhs.id,
-              lhs.initialScrollIndex == rhs.initialScrollIndex,
+              // `initialScrollIndex` is left out, as in `TVCatalogRow`.
               lhs.suppressFocusAnimations == rhs.suppressFocusAnimations,
               lhs.horizontalEdgeInset == rhs.horizontalEdgeInset,
               lhs.title == rhs.title,
@@ -2227,12 +2383,14 @@ struct TVCollectionFolderCard: View {
 
     private var displayTitle: String {
         let t = folder.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? "Folder" : t
+        return t.isEmpty ? L10n.string("tvos_collection_folder_fallback", fallback: "Folder") : t
     }
 
     private var subtitle: String {
         let count = folder.sources.count
-        return count == 1 ? "1 catalog" : "\(count) catalogs"
+        return count == 1
+            ? L10n.string("collection_catalog_count_one", fallback: "1 catalog")
+            : L10n.format("collection_catalog_count_other", fallback: "%d catalogs", count)
     }
 
     private var cardCornerRadius: CGFloat {
@@ -2384,32 +2542,35 @@ struct TVCollectionFolderCard: View {
                         )
                     )
             }
-            if isCoverGifURL(url) {
-                AnimatedRemoteGIFView(urlString: url.absoluteString, isActive: showFocus)
-                    .frame(width: cardWidth, height: cardHeight)
-                    .clipped()
-            } else {
-                CachedRemoteImage(url: url, displayLength: max(cardWidth, cardHeight)) { image in
-                    if usesLogoCoverPresentation {
-                        image
-                            .resizable()
-                            .scaledToFit()
-                            .padding(.horizontal, cardWidth * 0.10)
-                            .padding(.vertical, cardHeight * 0.10)
-                    } else {
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
+            ZStack {
+                if isCoverGifURL(url) {
+                    AnimatedRemoteGIFView(urlString: url.absoluteString, isActive: showFocus)
+                        .frame(width: cardWidth, height: cardHeight)
+                        .clipped()
+                } else {
+                    CachedRemoteImage(url: url, displayLength: max(cardWidth, cardHeight)) { image in
+                        if usesLogoCoverPresentation {
+                            image
+                                .resizable()
+                                .scaledToFit()
+                                .padding(.horizontal, cardWidth * 0.10)
+                                .padding(.vertical, cardHeight * 0.10)
+                        } else {
+                            image
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                        }
+                    } placeholder: {
+                        emptyCoverFill
                     }
-                } placeholder: {
-                    emptyCoverFill
                 }
+                focusGifOverlay
             }
-            focusGifOverlay
+            .frame(width: cardWidth, height: cardHeight)
+            .clipped()
+            .clipShape(cardShape)
         }
         .frame(width: cardWidth, height: cardHeight)
-        .clipped()
-        .clipShape(cardShape)
         .overlay(cardShape.stroke(focusedBorderColor, lineWidth: focusedBorderWidth))
         .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius)
     }
@@ -2494,5 +2655,63 @@ private struct DissolveFrameReporter: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// Schedules the "focused poster → backdrop" expansion shared by the Modern Home rows and the
+/// Collection view. After `delaySeconds` on a settled card it publishes that card's key; any
+/// focus change cancels the pending expansion. Defined once so both surfaces behave identically
+/// (Home is the reference implementation this was lifted from).
+final class LandscapeFocusScheduler {
+    private var pendingKey: String?
+    private var task: Task<Void, Never>?
+
+    /// The card whose expansion is currently pending (not yet published).
+    var pending: String? { pendingKey }
+
+    /// Arm the expansion for `cardKey`.
+    /// - Parameters:
+    ///   - enabled: whether the backdrop expansion is allowed right now (settings / layout mode).
+    ///   - current: the key already published to the host's `landscapeFocusedId` (nil if none).
+    ///   - publish: sets the host's `landscapeFocusedId`.
+    func schedule(
+        cardKey: String,
+        enabled: Bool,
+        delaySeconds: Int,
+        current: String?,
+        publish: @escaping (String?) -> Void
+    ) {
+        guard enabled else {
+            cancel()
+            publish(nil)
+            return
+        }
+        if pendingKey == cardKey && current == nil { return }
+        if current == cardKey { return }
+
+        pendingKey = cardKey
+        if current != nil { publish(nil) }
+        task?.cancel()
+
+        let target = cardKey
+        let delay = min(10, max(0, delaySeconds))
+        task = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
+            guard !Task.isCancelled, self?.pendingKey == target else { return }
+            publish(target)
+        }
+    }
+
+    /// Cancel any pending expansion. Does not clear an already-published key — callers set their
+    /// own `landscapeFocusedId = nil` where they need the published card to collapse.
+    func cancel() {
+        task?.cancel()
+        task = nil
+        pendingKey = nil
+    }
+
+    /// Cancel only when the pending card is `cardKey` (used on blur of a specific card).
+    func cancelIfPending(_ cardKey: String) {
+        if pendingKey == cardKey { cancel() }
     }
 }

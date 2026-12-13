@@ -48,6 +48,18 @@ public final class HLSVideoEngine: @unchecked Sendable {
     var requestHeaders: RequestHeaderStore
     var sourceHTTPHeaders: [String: String] { requestHeaders.current }
     private let dvModeAvailable: Bool
+    /// The transcode route (`LoadOptions.transcodesVideoForAirPlayReceiver`): the codec this session
+    /// encodes the source's video to, nil for a session that hands the source's own video on.
+    private let videoTranscodeCodec: VideoTranscodeCodec?
+    /// The session's encoder, shared by every producer so they all emit samples for one `init.mp4`.
+    private var videoTranscoder: VideoTranscoder?
+    /// The host's deinterlace choice for the transcode route, set by the engine before `prepare()`.
+    var transcodeDeinterlace = DeinterlaceConfig()
+    /// What the transcode route encodes to, nil when the session is not on it.
+    var videoTranscodeStatus: VideoTranscodeStatus? {
+        restartLock.lock(); defer { restartLock.unlock() }
+        return videoTranscoder?.status
+    }
 
     /// From `LoadOptions.keepDvh1TagWithoutDV`; default OFF, set only for misreporting DV panels.
     private let keepDvh1TagWithoutDV: Bool
@@ -70,12 +82,26 @@ public final class HLSVideoEngine: @unchecked Sendable {
     /// From `LoadOptions.stereoPresentation`: how a 3D source is presented (`StereoVideoSignal.resolve`).
     let stereoPresentation: StereoPresentation
 
+    /// From `LoadOptions.declaredPictureArea` (AE#1260): what the host asked the inits to declare.
+    let declaredPictureArea: CGRect?
+
+    /// The aperture this session's inits declare, normalized to the frame, or nil when they declare
+    /// none (nothing asked, live, or `MP4SegmentMuxer.declaredApertureCrop` refused it). Written with
+    /// the video configuration, read by the engine on the main actor.
+    var declaredCleanAperture: CGRect? { declaredCleanApertureBox.withLock { $0 } }
+    private let declaredCleanApertureBox = OSAllocatedUnfairLock<CGRect?>(initialState: nil)
+
     /// Diagnostic lever for `aetherctl serve --stereo`: resolve the stereo signal as visionOS does on a
     /// system that presents 2D, so a Mac can serve a visionOS simulator or device what it would get.
     let stereoOnAnySystem: Bool
 
     /// What this session tells AVPlayer about a stereo source; nil for 2D. Set with the video config.
     private(set) var stereoSignal: StereoVideoSignal?
+
+    /// Sodalite#268: whether init.mp4 carries a Dolby Vision record AVFoundation composes (HEVC Profile 5,
+    /// 8.1, 8.4, 20, and 7 served as 8.1). False for a source served as its base layer, Profile 8.2 and
+    /// AV1. Set with the video config; read by the macOS label upgrade (`dolbyVisionLabelUpgrade`).
+    private(set) var servesComposableDolbyVisionRecord = false
 
     /// AE#532: the profile this source's own RPU reports, when the container record was worth doubting
     /// (`DolbyVisionRecordAudit`). nil when nothing was read, which is every source but a Profile 5
@@ -128,6 +154,8 @@ public final class HLSVideoEngine: @unchecked Sendable {
     }
     private var server: HLSLocalServer?
     var provider: VideoSegmentProvider?
+    /// AE#1217: restart targets the provider traced to the player's read-ahead. Guarded by restartLock.
+    private var readAheadRestartTargets = Set<Int>()
     let nativeLiveDVRPolicy = LiveDVRRetentionPolicy() // shared native retention contract; internal for integration witnesses
     private let liveRetentionQueue = DispatchQueue(label: "com.aetherengine.live-retention", qos: .utility)
     private var liveRetentionScheduled = false // restartLock; at most one pending I/O job
@@ -258,6 +286,18 @@ public final class HLSVideoEngine: @unchecked Sendable {
 
     /// Audio tracks from the side demuxer, snapshotted at `start()`. Empty for muxed-audio sessions.
     public private(set) var companionAudioTracks: [TrackInfo] = []
+
+    /// Optional separate VOD audio source played alongside the main video via `sideAudioDemuxer`.
+    private let externalAudioSource: ExternalAudioSource?
+
+    /// Audio tracks discovered in `externalAudioSource`, snapshotted at `start()`.
+    public private(set) var externalAudioTracks: [TrackInfo] = []
+    public private(set) var activeExternalAudioTrackIndex: Int?
+
+    /// Start-time normalization + explicit offset applied to VOD `sideAudioDemuxer` packet timestamps.
+    private var sideAudioTimelineShiftSeconds: Double = 0
+    private var mainVideoStartSeconds: Double = 0
+    private var sideAudioStartSeconds: Double = 0
 
     var videoStreamIndex: Int32 = -1
     var savedVideoConfig: HLSSegmentProducer.StreamConfig?
@@ -407,6 +447,24 @@ public final class HLSVideoEngine: @unchecked Sendable {
     private func videoPacketTapSnapshot() -> VideoPacketTap? {
         videoPacketTapLock.lock(); defer { videoPacketTapLock.unlock() }
         return _videoPacketTap
+    }
+
+    /// `LoadOptions.hdr10PlusHandling == .strip`, handed to every producer the session builds.
+    var stripsHDR10Plus = false
+
+    /// Per-packet Dolby Vision RPU / HDR10+ observer. Lock-guarded like the frame time observer.
+    private let packetMetadataObserverLock = NSLock()
+    private var _videoPacketMetadataObserver: VideoPacketMetadataObserver?
+
+    func setVideoPacketMetadataObserver(_ observer: VideoPacketMetadataObserver?) {
+        packetMetadataObserverLock.lock()
+        _videoPacketMetadataObserver = observer
+        packetMetadataObserverLock.unlock()
+    }
+
+    private func videoPacketMetadataObserverSnapshot() -> VideoPacketMetadataObserver? {
+        packetMetadataObserverLock.lock(); defer { packetMetadataObserverLock.unlock() }
+        return _videoPacketMetadataObserver
     }
 
     private func nativeVideoFrameTimeObserverSnapshot() -> NativeVideoFrameTimeObserver? {
@@ -682,6 +740,20 @@ public final class HLSVideoEngine: @unchecked Sendable {
     /// `"Stream-copy (EAC3+JOC Atmos)"`, `"Stream-copy (<CODEC>)"`, `"<CODEC> → FLAC bridge"`.
     /// nil when no audio pipeline is live.
     public internal(set) var audioPipelineDescription: String?
+    /// The E-AC-3 JOC stream-copy session's object check (see `EAC3JOCObjectsProbe`); nil on every
+    /// other audio route. Set by the audio cascade, handed to every producer and to the provider.
+    var jocObjectsProbe: EAC3JOCObjectsProbe?
+
+    /// `audioPipelineDescription` as AVPlayer actually decodes it: a JOC track whose init went out
+    /// without the JOC extension plays its core, not Atmos.
+    var servedAudioPipelineDescription: String? {
+        if jocObjectsProbe?.servesCoreOnly == true { return Self.jocCoreOnlyPipelineDescription }
+        return audioPipelineDescription
+    }
+    static let jocCoreOnlyPipelineDescription = "Stream-copy (EAC3 5.1 core; Atmos objects decode silent)"
+    /// The label changed after load: the JOC probe sent the init without its extension, which happens
+    /// when AVPlayer first asks for it, after `activeAudioDecoder` was published.
+    var onAudioPipelineDescriptionChanged: (@Sendable (String) -> Void)?
 
     /// AE#462: the same cascade result as a typed fact, so a host can act on it. The label above is
     /// for a human and cannot separate the two ways of ending up with no pipeline: a source that has
@@ -701,6 +773,10 @@ public final class HLSVideoEngine: @unchecked Sendable {
     /// The audio is TrueHD Atmos or DTS:X rendered into a speaker bed (`objectAudioRendering`), as APAC or
     /// PCM, which on tvOS some sinks only show as Atmos with `AtmosOutputActivator` beside the player.
     var audioIsRenderedBed = false
+
+    /// The audio is a linear PCM source wider than 7.1 delivered at its full width (`WidePCMLayout`): a
+    /// bed with heights like a rendered one, so on tvOS it takes `AtmosOutputActivator` the same way.
+    var audioIsWidePCM = false
 
     /// The DTS:X decoder confirmed the playing track as DTS:X (#744), whatever FFmpeg's profile label said. The
     /// engine folds it into the published track's `isDTSX`.
@@ -746,7 +822,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
     /// nothing to conclude from an empty buffer. The serial is what keeps an OLD answer for the same
     /// index (a segment served once, seeked back to, and requested again) from answering for a
     /// request still in flight.
-    private var segmentDeliveryByIndex: [Int: (serial: Int, delivered: Bool)] = [:]
+    private var segmentDeliveryByIndex: [Int: (serial: Int, delivered: Bool, audioLeadIn: Double?)] = [:]
     private var segmentDeliverySerial = 0
     /// AE#418 round 3: the placement this session last published an axis for, so the prediction can be
     /// checked against where AVPlayer actually put those bytes.
@@ -1040,8 +1116,8 @@ public final class HLSVideoEngine: @unchecked Sendable {
     var parksSegmentsAtStop = false
     /// A parked session this one matched on its key, until the segment plan decides.
     private var parkedCandidate: ParkedSegmentSession?
-    /// AE#1095: this session's file when its cue prewarm hit the cap (or was skipped on a parked
-    /// session's word) and the plan fell back to the uniform stride. Travels with a park.
+    /// AE#1095: this session's file when its cue prewarm left no usable index (or was skipped on a
+    /// parked session's word) and the plan fell back to the uniform stride. Travels with a park.
     private(set) var unindexedSource: ParkedSegmentSession.UnindexedSource?
     /// AE#1095: this session's first segments came from a parked session, so its first producer
     /// may position the demuxer on its own thread instead of inside `prepare()`.
@@ -1082,7 +1158,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
     /// custom IO, a sequential origin or carries a companion audio rendition.
     var parkingKey: ParkedSegmentSession.Key? {
         guard let options = parkingOptions, !isLiveSession, sourceReopenableByURL, !sequentialOrigin,
-              companionAudioReader == nil else { return nil }
+              companionAudioReader == nil, externalAudioSource == nil else { return nil }
         return ParkedSegmentSession.Key(
             url: sourceURL,
             options: options,
@@ -1198,6 +1274,78 @@ public final class HLSVideoEngine: @unchecked Sendable {
     /// host to re-engage the consumer (zero-tolerance nudge seek, the same effect a manual
     /// back-out had). Fired at most once per re-anchor attempt; the re-anchor cap bounds the storm.
     var onConsumerReengageNeeded: (@Sendable (Double) -> Void)?
+
+    /// A damaged stretch of the source ahead of the playhead, in source seconds: where it starts, and
+    /// the start of the plan segment playback resumes at, which opens on a random-access point the plan
+    /// was built on. The host seeks there when its playhead reaches the stretch
+    /// (`AetherEngine.damagedStretches`).
+    var onDamagedStretch: (@Sendable (_ fromSourceSeconds: Double, _ resumeSourceSeconds: Double) -> Void)?
+
+    /// Asks the host to seek to this source time at once, past a folded index AVPlayer's loader
+    /// reached (`VideoSegmentProvider.foldReanchorContinuesRun`). nil keeps the #358 re-anchor.
+    var onSkipPastDamage: (@Sendable (_ sourceSeconds: Double) -> Void)?
+
+    /// The first plan segment start at or after `sourceSeconds`, nil past the plan's end.
+    static func resumeSourceSeconds(after sourceSeconds: Double, segmentStarts: [Double]) -> Double? {
+        segmentStarts.first { $0 >= sourceSeconds }
+    }
+
+    /// Plan boundaries in source seconds.
+    private func planBoundarySeconds() -> [Double] {
+        restartLock.lock()
+        defer { restartLock.unlock() }
+        let tb = sourceVideoTbSeconds
+        guard tb > 0 else { return [] }
+        return segmentPlan.map { Double($0.startPts) * tb }
+    }
+
+    /// An audio hole the video lost too, reported by the installed producer on its item axis, which
+    /// its shift folds onto source time.
+    func noteDamagedStretch(fromItemSeconds from: Double, toItemSeconds to: Double) {
+        let shift = playlistShiftSeconds
+        guard let resume = Self.resumeSourceSeconds(after: to + shift, segmentStarts: planBoundarySeconds())
+        else { return }
+        EngineLog.emit(
+            "[HLSVideoEngine] damaged stretch at source " + String(format: "%.3f-%.3f", from + shift, to + shift)
+            + "s; playback will skip to " + String(format: "%.3f", resume) + "s when it gets there",
+            category: .session
+        )
+        onDamagedStretch?(from + shift, resume)
+    }
+
+    /// Where playback resumes past a folded index: the segment after the one the fold landed in. The
+    /// cutter opened that one on the first keyframe behind the hole, somewhere inside its plan span, so
+    /// it starts late and with no media at its advertised start; the next one starts on its own plan
+    /// boundary, a random-access point the plan was built on. nil when the plan has nothing past it.
+    static func skipTargetIndex(folded index: Int, segmentCount: Int, isFolded: (Int) -> Bool) -> Int? {
+        var landed = index + 1
+        while landed < segmentCount, isFolded(landed) { landed += 1 }
+        let target = landed + 1
+        return target < segmentCount ? target : nil
+    }
+
+    /// A folded index AVPlayer's loader reached by fetching on. The skip is taken at once: the loader
+    /// waits on the folded request meanwhile, and a wait as long as its buffer runs into the retries and
+    /// re-anchors this path exists to avoid. Without a host to seek (`aetherctl serve`) it re-anchors.
+    func skipPastFold(at idx: Int) {
+        let boundaries = planBoundarySeconds()
+        let cache = self.cache
+        guard let skip = onSkipPastDamage, idx < boundaries.count,
+              let target = Self.skipTargetIndex(folded: idx, segmentCount: boundaries.count,
+                                                isFolded: { (cache?.foldCount($0) ?? 0) > 0 }) else {
+            EngineLog.emit("[HLSVideoEngine] #358 seg\(idx): no skip past the damage; re-anchoring there",
+                           category: .session)
+            requestRestart(at: idx)
+            cache?.resetHighWaterForRestart()
+            return
+        }
+        EngineLog.emit(
+            "[HLSVideoEngine] #358 seg\(idx): skipping the damage to seg\(target) at "
+            + String(format: "%.3f", boundaries[target]) + "s",
+            category: .session
+        )
+        skip(boundaries[target])
+    }
     static let consumerReengageGraceSeconds: TimeInterval = 6.0
 
     /// Locked snapshot/compare of the session epoch so detached watchdogs can verify the session
@@ -1222,6 +1370,8 @@ public final class HLSVideoEngine: @unchecked Sendable {
     /// `videoFormat` from `.hdr10` to `.hdr10Plus`. Debounced across producer restarts.
     var onFirstHDR10PlusDetected: (@Sendable () -> Void)?
     var onHDR10PlusMasterUnavailable: (@Sendable () -> Void)?
+    /// AE#1158: the FEL curve fold's state from every producer this session builds, on the pump thread.
+    var onDolbyVisionFoldState: (@Sendable (DolbyVisionFoldState) -> Void)?
     private var hasReportedHDR10Plus = false
     private var advertisesHDR10PlusValue = false
     private let hdr10PlusLock = NSLock()
@@ -1247,6 +1397,24 @@ public final class HLSVideoEngine: @unchecked Sendable {
     /// Cue-prewarm seek deadline. MKV Cues resolve in under 1 s; a missing/out-of-bounds index
     /// degrades into a multi-GB linear scan. Beyond this, abort and build a uniform-stride plan.
     static let cuePrewarmTimeout: TimeInterval = 10.0
+
+    /// Where the cue prewarm seeks past the first indexed keyframe (or past zero when none is
+    /// indexed yet). Any seek makes the demuxer load the index; landing just past the first keyframe
+    /// stays in the head the open already read without falling below entry 0 on delayed-start titles.
+    static let cuePrewarmTargetSeconds: Double = 0.001
+
+    /// Target timestamp for the cue prewarm seek. Adds `cuePrewarmTargetSeconds` to the earliest
+    /// keyframe already indexed at open when non-negative, so a file whose video starts past 1 ms
+    /// (for example 42 or 80 ms, or a broadcast cut with a nonzero start time) still hits entry 0
+    /// on a backward index search instead of scanning clusters forward.
+    static func cuePrewarmTarget(openKeyframes: [Int64], videoTimeBase: AVRational) -> Double {
+        guard let firstPTS = openKeyframes.min(), videoTimeBase.num > 0, videoTimeBase.den > 0 else {
+            return cuePrewarmTargetSeconds
+        }
+        let firstSeconds = Double(firstPTS) * Double(videoTimeBase.num) / Double(videoTimeBase.den)
+        guard firstSeconds.isFinite, firstSeconds >= 0 else { return cuePrewarmTargetSeconds }
+        return firstSeconds + cuePrewarmTargetSeconds
+    }
 
     struct SessionCacheBudgetResolution: Sendable, Equatable {
         let requestedBytes: Int?
@@ -1371,16 +1539,20 @@ public final class HLSVideoEngine: @unchecked Sendable {
         foldsDolbyVisionFEL: Bool = true,
         panelPresentsHDR: Bool = false,
         stereoPresentation: StereoPresentation = .automatic,
+        declaredPictureArea: CGRect? = nil,
         stereoOnAnySystem: Bool = false,
         isLiveSession: Bool = false,
         dvrWindowSeconds: Double? = nil,
         liveJoinProfile: LiveJoinProfile = .standard,
         sourceOpenPolicy: SourceOpenPolicy = .init(),
+        detourBlockBudgetSeconds: TimeInterval? = nil,
         untaggedVideoColor: UntaggedVideoColor = .standard,
+        decryption: ClearKeyDecryption? = nil,
         diagnosticContext: SourceNetworkDiagnostics.Context? = nil,
         liveStartupGraceSeconds: TimeInterval? = nil,
         liveStartupSingleSegmentMinimumSeconds: TimeInterval? = nil,
         liveEdgeCushionSeconds: Double? = nil,
+        recordingLookbackSeconds: Double = 0,
         liveCutTargetSeconds: Double? = nil,
         blockingReloadOverride: Bool? = nil,
         liveCadenceObservation: (@Sendable () -> Double?)? = nil,
@@ -1395,6 +1567,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
         liveReopenURL: (@Sendable (URL) -> URL?)? = nil,
         refusalBooksURL: URL? = nil,
         companionAudioReader: IOReader? = nil,
+        externalAudioSource: ExternalAudioSource? = nil,
         liveSourceAnnouncesDiscontinuities: Bool = false,
         probesize: Int64? = nil,
         maxAnalyzeDuration: Int64? = nil,
@@ -1405,27 +1578,46 @@ public final class HLSVideoEngine: @unchecked Sendable {
         forwardBufferSegments: Int? = nil,
         sessionCacheByteBudget: Int? = nil,
         sessionCacheHardLimitBytes: Int? = nil,
-        sessionCacheFreeReserveBytes: Int = 0
+        sessionCacheFreeReserveBytes: Int = 0,
+        videoTranscode: VideoTranscodeCodec? = nil
     ) {
+        self.videoTranscodeCodec = videoTranscode
         self.sourceURL = url
         self.refusalBooksURL = refusalBooksURL ?? url
         self.requestHeaders = RequestHeaderStore(sourceHTTPHeaders)
         self.sequentialOrigin = sequentialOrigin
         self.heldSourceConnection = heldSourceConnection
         self.declaredDurationSeconds = declaredDurationSeconds
-        // Caller-bounded find_stream_info budget (#68); nil keeps the .playback default. Applied only to the
-        // fallback open / live reopen here; the happy path reuses the already-budgeted preopenedDemuxer.
+        // Caller-bounded find_stream_info budget (#68); nil keeps the live or playback default.
+        // Applied to the fallback open, companion audio open, and live reopen; the happy path
+        // reuses the already-budgeted preopenedDemuxer.
         // #377: the held transport is carried too. It is chosen at open time, so a reopen that leaves
         // it out puts the session silently back on ranged requests against the one kind of origin the
         // host turned it on for, and the flag reads as having stopped working half way through.
-        self.openProfile = DemuxerOpenProfile.playback.withProbeBudget(
+        let baseOpenProfile: DemuxerOpenProfile = isLiveSession ? .livePlayback : .playback
+        self.openProfile = baseOpenProfile.withProbeBudget(
             probesize: probesize, maxAnalyzeDuration: maxAnalyzeDuration)
             .withDiscImageHint(discImageHint)
             .withSequentialOrigin(sequentialOrigin, declaredDuration: declaredDurationSeconds)
             .withHeldSourceConnection(heldSourceConnection)
             .skippingAttachments()
             .withSourceOpenPolicy(sourceOpenPolicy)
+            .withDetourBlockCap(detourBlockBudgetSeconds)
             .withUntaggedVideoColor(untaggedVideoColor)
+            .withDecryption(decryption)
+            .withDiagnosticContext(diagnosticContext)
+        let companionBaseProfile: DemuxerOpenProfile = companionAudioReader is HLSLiveIngestReader
+            ? .liveHLSAudioIngest
+            : baseOpenProfile
+        self.companionOpenProfile = companionBaseProfile.withProbeBudget(
+            probesize: probesize, maxAnalyzeDuration: maxAnalyzeDuration)
+            .withSequentialOrigin(sequentialOrigin, declaredDuration: declaredDurationSeconds)
+            .withHeldSourceConnection(heldSourceConnection)
+            .skippingAttachments()
+            .withSourceOpenPolicy(sourceOpenPolicy)
+            .withDetourBlockCap(detourBlockBudgetSeconds)
+            .withUntaggedVideoColor(untaggedVideoColor)
+            .withDecryption(decryption)
             .withDiagnosticContext(diagnosticContext)
         self.dvModeAvailable = dvModeAvailable
         self.displaySupportsHDR = displaySupportsHDR
@@ -1445,6 +1637,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
         self.foldsDolbyVisionFEL = foldsDolbyVisionFEL
         self.panelPresentsHDRFlag = OSAllocatedUnfairLock(initialState: panelPresentsHDR)
         self.stereoPresentation = stereoPresentation
+        self.declaredPictureArea = declaredPictureArea
         self.stereoOnAnySystem = stereoOnAnySystem
         self.isLiveSession = isLiveSession
         self.dvrWindowSeconds = dvrWindowSeconds
@@ -1452,6 +1645,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
         self.liveStartupGraceSeconds = liveStartupGraceSeconds
         self.liveStartupSingleSegmentMinimumSeconds = liveStartupSingleSegmentMinimumSeconds
         self.liveEdgeCushionSeconds = LiveEdgePolicy.edgeCushion(liveEdgeCushionSeconds)
+        self.recordingLookbackSeconds = recordingLookbackSeconds
         // An explicit cut target keeps precedence for direct callers. Otherwise resolve the profile.
         let resolvedLiveCutTarget = liveCutTargetSeconds
             ?? Self.liveCutTargetSeconds(for: liveJoinProfile)
@@ -1482,6 +1676,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
         self.customSourceReopenFactory = customSourceReopenFactory
         self.liveReopenURL = liveReopenURL
         self.companionAudioReader = companionAudioReader
+        self.externalAudioSource = externalAudioSource
         self.liveSourceAnnouncesDiscontinuities = liveSourceAnnouncesDiscontinuities
         self.forwardWindowSegments = Self.clampedForwardWindow(forwardBufferSegments)
         self.requestedSessionCacheBudgetBytes = sessionCacheByteBudget.map { max(0, $0) }
@@ -1533,6 +1728,8 @@ public final class HLSVideoEngine: @unchecked Sendable {
     private let liveStartupSingleSegmentMinimumSeconds: TimeInterval?
     /// `LoadOptions.liveEdgeCushionSeconds`, validated.
     private let liveEdgeCushionSeconds: Double?
+    /// `LoadOptions.recordingLookbackSeconds` (AE#1257). Every live producer keeps its own ring.
+    private let recordingLookbackSeconds: Double
 
     /// Live segment cut target for this session, resolved from the host's `LiveJoinProfile` (AE#195).
     /// Drives the producer's keyframe cut, `LiveWindowSizing`, and (via the served TARGETDURATION floor)
@@ -1573,6 +1770,9 @@ public final class HLSVideoEngine: @unchecked Sendable {
     /// this reader (owned by the host's main reader). nil for muxed-audio sessions.
     private let companionAudioReader: IOReader?
 
+    /// AE#1221: the reroute reads this reason as a property of the stream, not of the moment.
+    static let companionWithoutAudioReason = "demuxed-audio companion has no audio stream"
+
     /// Open the side demuxer over a demuxed-audio rendition and make it the session's audio source.
     private func openCompanionAudio(_ companion: IOReader) throws -> Demuxer {
         let formatHint: String
@@ -1590,14 +1790,14 @@ public final class HLSVideoEngine: @unchecked Sendable {
         }
         let side = Demuxer()
         do {
-            try side.open(reader: companion, formatHint: formatHint, isLive: true)
+            try side.open(reader: companion, formatHint: formatHint, profile: companionOpenProfile, isLive: true)
         } catch {
             throw HLSVideoEngineError.openFailed(reason: "demuxed-audio companion open failed (\(error))")
         }
         guard side.audioStreamIndex >= 0,
               let sideAudioStream = side.stream(at: side.audioStreamIndex) else {
             side.close()
-            throw HLSVideoEngineError.openFailed(reason: "demuxed-audio companion has no audio stream")
+            throw HLSVideoEngineError.openFailed(reason: Self.companionWithoutAudioReason)
         }
         // Packed audio: anchor synthesized side-audio clock on the ID3 PRIV program-clock timestamp
         // rescaled into the side stream's own time base (raw "aac" demuxer: 1/28224000).
@@ -1621,6 +1821,66 @@ public final class HLSVideoEngine: @unchecked Sendable {
             category: .session
         )
         return side
+    }
+
+    /// Open a separate VOD audio source via FFmpeg `Demuxer` and install it as `sideAudioDemuxer`.
+    private func openExternalAudio(_ source: ExternalAudioSource) throws -> Demuxer {
+        let side = Demuxer()
+        do {
+            try side.open(
+                url: source.url,
+                extraHeaders: source.httpHeaders,
+                profile: .playback,
+                isLive: false
+            )
+        } catch {
+            side.close()
+            throw HLSVideoEngineError.openFailed(reason: "external audio open failed (\(error))")
+        }
+        guard side.audioStreamIndex >= 0 || side.firstAudioStreamIndexByType >= 0 else {
+            side.close()
+            throw HLSVideoEngineError.openFailed(reason: "external audio source has no audio stream")
+        }
+        restartLock.lock()
+        sideAudioDemuxer = side
+        restartLock.unlock()
+        externalAudioTracks = side.audioTrackInfos()
+        EngineLog.emit(
+            "[HLSVideoEngine] external audio opened: tracks=\(externalAudioTracks.count) "
+            + "defaultStream=\(side.audioStreamIndex) offset=\(String(format: "%+.3fs", source.offsetSeconds))",
+            category: .session
+        )
+        return side
+    }
+
+    private func seekSideAudioDemuxer(_ side: Demuxer, forMainTargetSeconds targetMainSeconds: Double) {
+        let offset = ExternalAudioSource.clampOffset(externalAudioSource?.offsetSeconds ?? 0)
+        // Subtract 0.5 s so a coarse audio-container frame landing is caught and trimmed cleanly
+        // by `restartTargetAudioDts` instead of starting late.
+        let sideTarget = max(0, (targetMainSeconds - mainVideoStartSeconds) - offset + sideAudioStartSeconds - 0.5)
+        _ = side.seek(to: sideTarget)
+    }
+
+    private func primeExternalAudioMoovFrameIfNeeded(
+        side: Demuxer,
+        audioStreamIndex: Int32,
+        codecID: AVCodecID
+    ) -> [UInt8]? {
+        guard MP4SegmentMuxer.audioNeedsParsedPacketForMoov(codecID) else { return nil }
+        var attempts = 0
+        while attempts < 128 {
+            attempts += 1
+            guard let pkt = try? side.readPacket() else { break }
+            defer {
+                var p: UnsafeMutablePointer<AVPacket>? = pkt
+                av_packet_free(&p)
+            }
+            if pkt.pointee.stream_index == audioStreamIndex,
+               let data = pkt.pointee.data, pkt.pointee.size > 0 {
+                return Array(UnsafeBufferPointer(start: data, count: Int(pkt.pointee.size)))
+            }
+        }
+        return nil
     }
 
     /// Host override for LL-HLS blocking-reload (`LoadOptions.liveBlockingReload`); nil = auto (#167).
@@ -1689,14 +1949,55 @@ public final class HLSVideoEngine: @unchecked Sendable {
         )
     }
 
+    /// AE#1260: the aperture the muxer will declare for `config`, normalized to the frame. Runs the
+    /// muxer's own rule on the same configuration, so the engine never reports a box the init lacks.
+    nonisolated static func declaredCleanAperture(for config: HLSSegmentProducer.StreamConfig) -> CGRect? {
+        guard config.declaredPictureArea != nil else { return nil }
+        let muxerConfig = MP4SegmentMuxer.VideoConfig(
+            codecpar: config.codecpar, timeBase: config.timeBase,
+            codecTagOverride: config.codecTagOverride, doviConfig: config.doviConfig,
+            colorOverride: config.colorOverride, extradataOverride: config.extradataOverride,
+            // The producer builds its muxer config with the default too (HLSSegmentProducer.allocateMuxer).
+            clearsUHDPaddingCrop: MP4SegmentMuxer.VideoConfig.clearsUHDPaddingCropByDefault,
+            declaredPictureArea: config.declaredPictureArea)
+        let width = Int(config.codecpar.pointee.width), height = Int(config.codecpar.pointee.height)
+        guard let crop = MP4SegmentMuxer.declaredApertureCrop(for: muxerConfig) else {
+            EngineLog.emit("[HLSVideoEngine] AE#1260 picture area not declared: HDR, Dolby Vision, a source "
+                           + "crop, the padding route or bars under 1% (\(width)x\(height))", category: .session)
+            return nil
+        }
+        EngineLog.emit("[HLSVideoEngine] AE#1260 clap declares \(width - crop.left - crop.right)x"
+                       + "\(height - crop.top - crop.bottom) of \(width)x\(height) "
+                       + "(bars \(crop.top)+\(crop.bottom) lines, \(crop.left)+\(crop.right) columns)",
+                       category: .session)
+        return crop.normalizedRect(width: width, height: height)
+    }
+
+    /// Sodalite#268: the HEVC grades whose record reaches the sample entry and whose RPU AVFoundation
+    /// applies on a Mac (AE#493, measured on a 16" XDR against Dolby's reference content for 5 and 8.1;
+    /// 7 is served as 8.1). AV1 is left out: its record is read only on a display that takes it.
+    nonisolated static func servesComposableDolbyVisionRecord(
+        doviConfig: MP4SegmentMuxer.DoviConfigPolicy, dvVariant: DVVariant
+    ) -> Bool {
+        guard doviConfig != .strip else { return false }
+        switch dvVariant {
+        case .profile5, .profile20, .profile81, .profile84, .profile7: return true
+        default: return false
+        }
+    }
+
     /// Pre-opened demuxer reused by `start()` to skip `avformat_find_stream_info` (~1-3 s on slow CDN).
     /// Consumed in `start()`; unconsumed instances are closed by `stop()`.
     private var preopenedDemuxer: Demuxer?
 
-    /// Open profile carrying the caller-bounded probe budget (#68) for the fallback open and live reopen;
-    /// `.playback` unless the caller set `LoadOptions.probesize` / `maxAnalyzeDuration`. Read in the
-    /// `+LiveReopen` extension, so it cannot be file-private.
+    /// Open profile carrying the probe budget (#68) for the fallback open and live reopen:
+    /// `.livePlayback` for live sessions and `.playback` for VOD, unless the caller set
+    /// `LoadOptions.probesize` / `maxAnalyzeDuration`. Read in the `+LiveReopen` extension, so it
+    /// cannot be file-private.
     let openProfile: DemuxerOpenProfile
+    /// Open profile for `openCompanionAudio`: `.liveHLSAudioIngest` when backed by `HLSLiveIngestReader`
+    /// (with caller overrides preserved), matching `openProfile` otherwise.
+    let companionOpenProfile: DemuxerOpenProfile
     /// #377: opt-in held source transport, carried onto every open this session makes itself.
     let heldSourceConnection: Bool
 
@@ -1709,7 +2010,9 @@ public final class HLSVideoEngine: @unchecked Sendable {
         DemuxerOpenProfile.restartReopen
             .withDiscImageHint(openProfile.discImageHint)
             .withSourceOpenPolicy(openProfile.sourceOpenPolicy)
+            .withDetourBlockCap(openProfile.avioDetourBlockCap)
             .withUntaggedVideoColor(openProfile.untaggedVideoColor)
+            .withDecryption(openProfile.decryption)
             .withDiagnosticContext(openProfile.diagnosticContext)
             .withSequentialOrigin(sequentialOrigin, declaredDuration: declaredDurationSeconds)
             .withHeldSourceConnection(heldSourceConnection)
@@ -1827,9 +2130,41 @@ public final class HLSVideoEngine: @unchecked Sendable {
         guard videoIndex >= 0, let videoStream = dem.stream(at: videoIndex) else {
             throw HLSVideoEngineError.noVideoStream
         }
-        let codecpar = videoStream.pointee.codecpar!
+        let sourceCodecpar = videoStream.pointee.codecpar!
+        // The transcode route: from here on `codecpar` is the stream the encoder produces, which is
+        // what the codec route, the playlists and the muxer describe. The source's own parameters
+        // stay in `sourceCodecpar` for the few things that are about the picture, not the bitstream.
+        let transcoder: VideoTranscoder?
+        if let videoTranscodeCodec {
+            let configuration = VideoTranscoder.Configuration(
+                codec: videoTranscodeCodec, source: sourceCodecpar,
+                frameRate: measuredFrameRate.map { Double($0.num) / Double($0.den) }
+                    ?? AetherEngine.detectFrameRate(stream: videoStream),
+                deinterlace: transcodeDeinterlace)
+            do {
+                transcoder = try VideoTranscoder(configuration: configuration)
+                transcoder?.deinterlace = transcodeDeinterlace
+            } catch {
+                throw HLSVideoEngineError.openFailed(reason: "transcode route: \(error)")
+            }
+            restartLock.lock()
+            videoTranscoder = transcoder
+            restartLock.unlock()
+            EngineLog.emit(
+                "[HLSVideoEngine] transcode route: source codec=\(sourceCodecpar.pointee.codec_id.rawValue) "
+                + "\(sourceCodecpar.pointee.width)x\(sourceCodecpar.pointee.height) "
+                + "fieldOrder=\(sourceCodecpar.pointee.field_order.rawValue) → \(videoTranscodeCodec.rawValue) "
+                + "\(configuration.isTenBit ? "10-bit" : "8-bit")\(configuration.isHDR ? " HDR" : "") "
+                + "\(String(format: "%.2f", configuration.frameRate)) fps "
+                + "\(configuration.bitRate / 1000) kb/s on the hardware encoder",
+                category: .session)
+        } else {
+            transcoder = nil
+        }
+        let codecpar = transcoder?.outputParameters ?? sourceCodecpar
         let isHEVC = codecpar.pointee.codec_id == AV_CODEC_ID_HEVC
         let isH264 = codecpar.pointee.codec_id == AV_CODEC_ID_H264
+        servedVideoIsH264 = isH264
         let isAV1 = codecpar.pointee.codec_id == AV_CODEC_ID_AV1
 
         // Log codecpar for AVPlayer -11821 triage: interlaced field_order and malformed Annex-B
@@ -1849,11 +2184,11 @@ public final class HLSVideoEngine: @unchecked Sendable {
             category: .session
         )
 
-        // AV1: gated on VTCapabilityProbe.av1Available (false on all current Apple TV chips;
+        // AV1: gated on VTCapabilityProbe.av1HardwareUsable (false on every Apple TV, AE#1144;
         // load() routes AV1 to SoftwarePlaybackHost instead). VP9: excluded despite VT HW
         // decode capability because AVPlayer's HLS manifest parser rejects the `vp09` CODECS
         // attribute; load() routes VP9 to SoftwarePlaybackHost.
-        let av1OK = isAV1 && VTCapabilityProbe.av1Available
+        let av1OK = isAV1 && VTCapabilityProbe.av1HardwareUsable
         guard isHEVC || isH264 || av1OK else {
             throw HLSVideoEngineError.unsupportedCodec(rawCodecID: codecpar.pointee.codec_id.rawValue)
         }
@@ -1868,7 +2203,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
         // encoder-side reorder artifact rather than an origin, so it clamps to 0.
         let formatStart = dem.formatStartTime
         sourceStartSeconds = formatStart == Int64.min ? 0 : max(0, Double(formatStart) / Double(AV_TIME_BASE))
-        let durationSeconds = dem.duration
+        var durationSeconds = dem.duration
         var plan: [Segment]
         var keyframeBytePositions: [Int64: Int64] = [:]
         planKeyframeAdvanceTicks = 0
@@ -1908,19 +2243,25 @@ public final class HLSVideoEngine: @unchecked Sendable {
             dem.decideCompositionOffsetRepair()
 
             // AE#585: everything from here to the cursor reset in step 6 is index work, and it ends
-            // where it began. Without this bracket the prewarm's seek to the middle reads as
+            // where it began. Without this bracket the prewarm's read of the index reads as
             // playback moving away, the retained head is released, and playback's first read at
             // offset zero re-fetches the bytes the open (or the warm) already paid for.
             dem.beginIndexPass()
 
-            // 2. Prewarm MKV Cues so libavformat's keyframe index is populated (1-2 byte-range reads).
-            //    Bounded: a missing/out-of-bounds Cues index degrades into a multi-GB linear scan;
-            //    abort past the deadline and fall back to the uniform-stride plan.
+            // AE#1236: a Matroska file that keeps a longer source's timestamps can declare its end
+            // timestamp as its Duration. The last cluster settles which, before the parked-plan check and
+            // the index verdict below compare against the duration. The cursor is reset in step 6 anyway.
+            dem.settleAmbiguousDurationFromTail()
+            durationSeconds = dem.duration
+
+            // 2. Prewarm Matroska Cues (or the ASF index) so libavformat's keyframe index is populated.
+            //    Bounded: an out-of-bounds Cues index can still degrade into a long scan; abort past the
+            //    deadline and fall back to the uniform-stride plan.
             //    #268: a segmented time-seekable source (HLS VOD ingest) has no index libavformat could
             //    load, and each reposition refetches a segment, so prewarming would buy the same
             //    uniform-stride plan for the price of two segment downloads at every session start.
-            // A lazily indexed fragmented MP4 is the DASH case here too. The seek would read
-            // one fragment at the midpoint and the plan comes from the mfra instead.
+            // A lazily indexed fragmented MP4 is the DASH case here too. The seek would index one
+            // fragment and nothing more, and the plan comes from the mfra instead.
             let lazyFragments = !dem.lazyFragmentRandomAccessStartsSeconds.isEmpty
             // Whether the plan below may record this file as one without a usable index.
             var prewarmFoundNoIndex = false
@@ -1930,7 +2271,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
                 // its size and duration is caught there and costs only this reuse.
                 prewarmFoundNoIndex = true
                 EngineLog.emit(
-                    "[HLSVideoEngine] cue prewarm: skipped, the parked session of this file hit the cap "
+                    "[HLSVideoEngine] cue prewarm: skipped, the parked session of this file found no usable index "
                     + "and fell back to the uniform stride (\(parked.byteSize) bytes, AE#1095)")
             } else if !Self.cuePrewarmMayRun(hasSegmentedReader: dem.timeSeekableReader != nil,
                                       isSourceSeekable: dem.isSourceSeekable,
@@ -1945,27 +2286,53 @@ public final class HLSVideoEngine: @unchecked Sendable {
                         : "[HLSVideoEngine] cue prewarm: skipped for a forward-only source (the seek would be a linear read, "
                           + "and the prefix it consumes is the producer's only pass)"
                 )
+            } else if !Self.cuePrewarmCanLoadIndex(containerFormatName: dem.containerFormatName,
+                                                   isDiscSource: dem.isDiscSource) {
+                EngineLog.emit(
+                    "[HLSVideoEngine] cue prewarm: skipped, a seek loads no index in "
+                    + (dem.isDiscSource ? "a disc title" : "\(dem.containerFormatName ?? "this container")")
+                    + " (it reads its index at open, or has none)")
             } else {
-                let existingEntries = dem.indexedKeyframeEntries(streamIndex: videoIndex)
-                let existingKeyframes = existingEntries.map(\.pts)
-                if existingKeyframes.count >= 2, Self.keyframeIndexIsTrustworthy(
-                    keyframes: existingKeyframes,
-                    videoTimeBase: videoTimeBase,
-                    sourceDurationSeconds: durationSeconds
-                ) {
-                    EngineLog.emit("[HLSVideoEngine] cue prewarm: skipped; index already populated (\(existingKeyframes.count) keyframes)")
+                let openKeyframes = dem.indexedKeyframeEntries(streamIndex: videoIndex).map(\.pts)
+                if Self.keyframeIndexIsCompleteAtOpen(
+                    keyframes: openKeyframes,
+                    videoTimeBase: videoTimeBase, sourceDurationSeconds: durationSeconds) {
+                    EngineLog.emit(
+                        "[HLSVideoEngine] cue prewarm: skipped, the index read at open already covers the title")
                 } else {
                     let prewarmStart = DispatchTime.now()
-                    let targetSeekSeconds = min(durationSeconds * 0.5, 2.0)
-                    let prewarmOK = dem.seekBounded(to: targetSeekSeconds, timeout: Self.cuePrewarmTimeout)
+                    // Near the start, not the middle: the demuxer loads its whole index on the first seek
+                    // wherever it lands, and a target in the middle cost a read there, or with no Cues a
+                    // linear scan up to the cap. Offset past the first indexed keyframe so a delayed-start
+                    // title still hits entry 0 on a backward index lookup. The cursor goes back to zero in step 6 either way.
+                    let targetSeconds = Self.cuePrewarmTarget(openKeyframes: openKeyframes, videoTimeBase: videoTimeBase)
+                    let prewarmOK = dem.seekBounded(to: targetSeconds, timeout: Self.cuePrewarmTimeout)
                     let prewarmMs = Double(DispatchTime.now().uptimeNanoseconds - prewarmStart.uptimeNanoseconds) / 1_000_000
+                    // AE#1095: what the seek left behind decides the memo, not whether it ran out of time.
+                    // Without the midpoint scan a file with no Cues no longer hits the cap, so the cap
+                    // alone would never record it.
+                    // Against the duration the loaded Cues settle: an ffmpeg-written Matroska that declares
+                    // its end timestamp (AE#1236) would otherwise read as having no index.
+                    let loadedIndex = prewarmOK && Self.keyframeIndexIsTrustworthy(
+                        keyframes: dem.indexedKeyframeEntries(streamIndex: videoIndex).map(\.pts),
+                        videoTimeBase: videoTimeBase, sourceDurationSeconds: dem.duration)
+                    prewarmFoundNoIndex = !loadedIndex
                     if prewarmOK {
-                        EngineLog.emit("[HLSVideoEngine] cue prewarm: seek to \(String(format: "%.1f", targetSeekSeconds))s took \(String(format: "%.1f", prewarmMs))ms")
+                        EngineLog.emit("[HLSVideoEngine] cue prewarm: seek took \(String(format: "%.1f", prewarmMs))ms, "
+                                       + (loadedIndex ? "index loaded" : "no usable index (no Cues, or they point past EOF)"))
                     } else {
-                        prewarmFoundNoIndex = true
                         EngineLog.emit("[HLSVideoEngine] cue prewarm: capped at \(String(format: "%.1f", prewarmMs))ms (no usable Cues index, index points past EOF or is absent); building plan from whatever keyframes were scanned")
                     }
                 }
+            }
+
+            // AE#1236: where the tail left it open, the loaded Cues can still tell an ffmpeg-written
+            // Matroska Duration (the end timestamp) from a span. Read it again before the plan uses it.
+            let indexedDuration = dem.duration
+            if indexedDuration != durationSeconds {
+                EngineLog.emit("[HLSVideoEngine] duration after the index load: "
+                    + "\(String(format: "%.3f", durationSeconds))s -> \(String(format: "%.3f", indexedDuration))s (AE#1236)")
+                durationSeconds = indexedDuration
             }
 
             // 3. Build the segment plan. Uses the same cut algorithm as libavformat's hls muxer
@@ -2025,7 +2392,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
                 sourceDurationSeconds: durationSeconds,
                 startPts0: segmentedAnchorPts
             )
-            if !segmentedPlan.isEmpty {
+            if !segmentedPlan.isEmpty, transcoder == nil {
                 plan = segmentedPlan
                 self.firstKeyframePts = segmentedAnchorPts
                 self.firstKeyframeSeconds = Double(segmentedAnchorPts)
@@ -2038,7 +2405,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
                     + "shortestSegment=\(String(format: "%.3f", plan.map { $0.durationSeconds }.min() ?? 0))s]",
                     category: .session
                 )
-            } else if keyframes.count >= 2, indexTrustworthy {
+            } else if keyframes.count >= 2, indexTrustworthy, transcoder == nil {
                 plan = Self.buildKeyframeSegmentPlan(
                     keyframes: keyframes,
                     videoTimeBase: videoTimeBase,
@@ -2078,7 +2445,12 @@ public final class HLSVideoEngine: @unchecked Sendable {
                 let anchorSeconds = Double(anchorPts) * Double(videoTimeBase.num) / Double(videoTimeBase.den)
                 let spacing: KeyframeSpacing
                 let stride: Double
-                if sequentialOriginPinsProducerToZero {
+                if transcoder != nil {
+                    // The transcode route places its own keyframes, one on every boundary of the
+                    // target grid, so the source's spacing says nothing about the plan.
+                    spacing = .unknown
+                    stride = Self.targetSegmentDuration
+                } else if sequentialOriginPinsProducerToZero {
                     // #370: the spacing scan starts with a seek (a silent no-op on the non-seekable
                     // sequential pb) and then consumes up to 30 s of the single byte-0-only
                     // connection; those packets never reach the pump, so the session starts late and
@@ -2107,8 +2479,8 @@ public final class HLSVideoEngine: @unchecked Sendable {
                 if prewarmFoundNoIndex, let byteSize = dem.resolvedSourceByteSize {
                     unindexedSource = .init(byteSize: byteSize, durationSeconds: durationSeconds)
                 }
-                // A sparse/clustered index (MPEG-TS / M2TS: no Cues, only what find_stream_info + the
-                // mid-file seek scanned) would otherwise build a multi-thousand-second first segment that
+                // A sparse/clustered index (MPEG-TS / M2TS: no Cues, only what find_stream_info
+                // scanned) would otherwise build a multi-thousand-second first segment that
                 // the frag_custom muxer buffers whole in RAM (#64). A bunched index (remote MKV whose Cues
                 // tail read failed: only open-time keyframes, all within the first few seconds) would build
                 // a single whole-file segment AVPlayer loads zero tracks from (#91). Report both witnesses.
@@ -2123,11 +2495,13 @@ public final class HLSVideoEngine: @unchecked Sendable {
                 }
                 let coverageSeconds = (tb > 0 && sorted.count >= 2)
                     ? Double(sorted[sorted.count - 1] - sorted[0]) * tb : 0
-                let reason = keyframes.count < 2
+                let reason = transcoder != nil ? "transcode route" : keyframes.count < 2
                     ? "\(keyframes.count) IRAPs in index, need >=2"
                     : "index unusable (\(keyframes.count) IRAPs, coverage=\(String(format: "%.1f", coverageSeconds))s, largestGap=\(String(format: "%.1f", largestGapSeconds))s)"
                 let spacingText: String
-                if sequentialOriginPinsProducerToZero {
+                if transcoder != nil {
+                    spacingText = "transcode route: the encoder puts a keyframe on every boundary"
+                } else if sequentialOriginPinsProducerToZero {
                     spacingText = "spacing scan skipped (sequential origin: the scan would consume the non-replayable prefix)"
                 } else {
                     switch spacing {
@@ -2145,6 +2519,10 @@ public final class HLSVideoEngine: @unchecked Sendable {
             }
         }
 
+        if let transcoder {
+            // What the playlists advertise is what the encoder is asked for, plus room for the audio.
+            sourceBitrate = Int64(transcoder.configuration.bitRate) + 640_000
+        }
         // Resolved before the route (a Dolby Vision Profile 20 source is packaged by it) and before the
         // config record is rebuilt: an MV-HEVC session keeps one SEI the AE#187 canonicalization would
         // drop (`canonicalizeHEVCConfigRecord`).
@@ -2175,7 +2553,8 @@ public final class HLSVideoEngine: @unchecked Sendable {
         // leaves avg_frame_rate unset while the parser still fills r_frame_rate; the master's
         // FRAME-RATE attribute is load-bearing for PQ/HLG variants (AVPlayer filters a
         // VIDEO-RANGE=PQ/HLG EXT-X-STREAM-INF without FRAME-RATE and fails -1002).
-        let frameRate: Double? = measuredFrameRate.map { Double($0.num) / Double($0.den) }
+        let frameRate: Double? = transcoder.map { $0.configuration.frameRate }
+            ?? measuredFrameRate.map { Double($0.num) / Double($0.den) }
             ?? AetherEngine.detectFrameRate(stream: videoStream)
         // HDCP-LEVEL omitted: local loopback has no DRM scope, and emitting TYPE-1 caused
         // AVFoundationErrorDomain -11868 / tracks count=0 when the HDMI link's HDCP 2.2
@@ -2193,17 +2572,23 @@ public final class HLSVideoEngine: @unchecked Sendable {
         //       muxer reads that as "the bitstream is Annex B too" and rewrites every sample; when the
         //       packets are in fact length-prefixed it empties them. Measured on packets, then the
         //       record is converted so the muxer's own test comes out right.
-        let framingNormalization = normalizeVideoFraming(
-            demuxer: dem,
-            videoStreamIndex: videoIndex,
-            codecpar: codecpar,
-            isLive: isLiveSession
-        )
+        // The transcode route's record and samples come from the encoder: a length-prefixed record
+        // and 4-byte length-prefixed samples, nothing to measure on the source's packets or repair.
+        let framingNormalization = transcoder != nil
+            ? VideoFramingNormalization(extradataOverride: nil, measuredFraming: .lengthPrefixed(size: 4))
+            : normalizeVideoFraming(
+                demuxer: dem,
+                videoStreamIndex: videoIndex,
+                codecpar: codecpar,
+                isLive: isLiveSession
+            )
         let measuredVideoNALFraming = framingNormalization.measuredFraming
 
         let videoExtradataOverride: [UInt8]?
         if let normalized = framingNormalization.extradataOverride {
             videoExtradataOverride = normalized
+        } else if transcoder != nil {
+            videoExtradataOverride = nil
         } else if let rebuilt = rebuildHEVCExtradataWithInBandParameterSets(
             demuxer: dem,
             videoStreamIndex: videoIndex,
@@ -2244,7 +2629,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
             videoExtradataOverride = nil
         }
 
-        // 6. Reset demuxer cursor to 0 (cue prewarm moved it mid-file). Skipped for live
+        // 6. Reset demuxer cursor to 0 (the cue prewarm moved it to the index). Skipped for live
         //    (no prewarm, forward-only feed), and for a forward-only VOD source: the prewarm did not
         //    run there, so the cursor never left the head, and a seek on a pb that cannot rewind
         //    drops the probe's buffered packets and leaves matroskadec resyncing from wherever the
@@ -2252,7 +2637,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
         if !isLiveSession {
             if dem.isSourceSeekable { dem.seek(to: 0) }
             dem.endIndexPass()      // AE#585: the next read that lands outside a span is playback's
-            // The prewarm left the streaming connection mid-file, so playback's first miss past the
+            // The prewarm left the streaming connection at the index, so playback's first miss past the
             // retained head was a 4 MB detour block, which on a one-request origin waited its full
             // 4 s budget for the slot that connection held (first frame 11 s on a 1080p MKV). Playback
             // starts here: the first miss anchors the connection, as a restart's does (AE#782).
@@ -2370,7 +2755,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
         // Resolved through the same policy the two decoders run, so a ratio the software path
         // disbelieves (#290) is not one the native path stretches to.
         let declaredSAR = PixelAspectPolicy.declaredPixelAspect(
-            bitstream: codecpar.pointee.sample_aspect_ratio,
+            bitstream: sourceCodecpar.pointee.sample_aspect_ratio,
             container: videoStream.pointee.sample_aspect_ratio,
             width: codecpar.pointee.width,
             height: codecpar.pointee.height
@@ -2392,6 +2777,8 @@ public final class HLSVideoEngine: @unchecked Sendable {
         var framingMeasuredLengthPrefixed = false
         if case .lengthPrefixed? = measuredVideoNALFraming { framingMeasuredLengthPrefixed = true }
         stereoSignal = stereo.signal
+        servesComposableDolbyVisionRecord = Self.servesComposableDolbyVisionRecord(
+            doviConfig: doviConfig, dvVariant: dvVariant)
         if stereo.signal != nil || stereoPresentation != .automatic
             || StereoVideoSignal.containerStereo(codecpar) != nil
             || (videoStream.pointee.disposition & AV_DISPOSITION_MULTILAYER) != 0 {
@@ -2401,7 +2788,13 @@ public final class HLSVideoEngine: @unchecked Sendable {
         // writes) agrees on the time base. A Matroska track with DefaultDuration probes its rate exactly.
         let frameGrid: CFRFrameGrid? = isLiveSession ? nil : CFRFrameGrid.make(
             sourceTimeBase: videoTimeBase,
-            frameRate: measuredFrameRate ?? (videoStream.pointee.avg_frame_rate.num > 0
+            // Deinterlaced fields come out at twice the stream's rate, on timestamps the stream's
+            // rate has no grid for; a 90 kHz transport stream, where interlace lives, needs none.
+            // Whenever the deinterlacer can double the rate, not only where the stream declares
+            // interlace: frames flagged interlaced in a stream that says progressive double too.
+            frameRate: transcoder != nil && VideoTranscoder.Configuration.deinterlaceMayDoubleRate(transcodeDeinterlace)
+                ? AVRational(num: 0, den: 1)
+                : measuredFrameRate ?? (videoStream.pointee.avg_frame_rate.num > 0
                 ? videoStream.pointee.avg_frame_rate : videoStream.pointee.r_frame_rate),
             startPts: videoStream.pointee.start_time
         )
@@ -2425,11 +2818,17 @@ public final class HLSVideoEngine: @unchecked Sendable {
             convertsAnnexBSamples: framingNormalization.convertsAnnexBSamples,
             nalFramingLatch: NALFramingLatch(confirmed: framingMeasuredLengthPrefixed),
             stereo: stereo.signal,
+            // VOD only: a live init can be rebuilt mid-session from bare parameter sets (#133, a
+            // same-PID SPS change) that carry no colour or crop, so the HDR gate could not hold there.
+            declaredPictureArea: isLiveSession ? nil : declaredPictureArea,
             frameGrid: frameGrid,
-            pulldownLatch: pulldownLatch
+            pulldownLatch: transcoder != nil ? nil : pulldownLatch,
+            transcoder: transcoder
         )
         self.videoStreamIndex = videoIndex
         self.savedVideoConfig = videoConfig
+        let aperture = Self.declaredCleanAperture(for: videoConfig)
+        declaredCleanApertureBox.withLock { $0 = aperture }
         // Fold degenerate sub-frame segments (keyframe clusters make buildKeyframeSegmentPlan emit
         // ~40 ms segments the producer cannot cut, wedging the near-EOF resume; the plan and producer
         // share these boundaries, so the merge fixes both at once).
@@ -2506,17 +2905,37 @@ public final class HLSVideoEngine: @unchecked Sendable {
         //     Without muxed audio a companion failure fails the load so the host falls back to
         //     server-muxed. With it the session keeps the muxed track, which is what it played before.
         let audioDem: Demuxer
+        var usingExternalAudioDemuxer = false
         if isLiveSession, let companion = companionAudioReader {
-            let muxedFallback = dem.audioStreamIndex >= 0 ? dem : nil
+            let muxedFallback = (dem.audioStreamIndex >= 0 || dem.firstAudioStreamIndexByType >= 0) ? dem : nil
             do {
                 audioDem = try openCompanionAudio(companion)
             } catch let error as HLSVideoEngineError {
+                companion.close()
                 guard let muxedFallback else { throw error }
+                let fallbackStream = muxedFallback.audioStreamIndex >= 0
+                    ? muxedFallback.audioStreamIndex
+                    : muxedFallback.firstAudioStreamIndexByType
                 EngineLog.emit(
                     "[HLSVideoEngine] demuxed-audio companion unusable (\(error)); keeping the audio "
-                    + "muxed into the variant (stream \(muxedFallback.audioStreamIndex))",
+                    + "muxed into the variant (stream \(fallbackStream))",
                     category: .session)
                 audioDem = muxedFallback
+            }
+        } else if !isLiveSession, let ext = externalAudioSource {
+            let muxedFallback = dem.audioStreamIndex >= 0 ? dem : nil
+            do {
+                audioDem = try openExternalAudio(ext)
+                usingExternalAudioDemuxer = true
+            } catch let error as HLSVideoEngineError {
+                guard let muxedFallback else { throw error }
+                EngineLog.emit(
+                    "[HLSVideoEngine] external audio unusable (\(error)); keeping primary audio "
+                    + "(stream \(muxedFallback.audioStreamIndex))",
+                    category: .session)
+                audioDem = muxedFallback
+                externalAudioTracks = []
+                activeExternalAudioTrackIndex = nil
             }
         } else {
             audioDem = dem
@@ -2527,7 +2946,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
         var autoAudioStreamIndex = audioDem.audioStreamIndex
         // av_find_best_stream skips streams with empty codecpar (live TS probe bails early, -1381258232).
         // Fall back to first audio-type stream so the AAC repair below is reachable.
-        if autoAudioStreamIndex < 0, isLiveSession {
+        if autoAudioStreamIndex < 0, isLiveSession || usingExternalAudioDemuxer {
             let byType = audioDem.firstAudioStreamIndexByType
             if byType >= 0 {
                 EngineLog.emit(
@@ -2540,7 +2959,15 @@ public final class HLSVideoEngine: @unchecked Sendable {
             }
         }
         let audioStreamIndex: Int32
-        if let override = audioSourceStreamIndexOverride {
+        if usingExternalAudioDemuxer {
+            if let extTrack = externalAudioSource?.trackIndex.map(Int32.init),
+               Self.isAudioStream(demuxer: audioDem, index: extTrack) {
+                audioStreamIndex = extTrack
+            } else {
+                audioStreamIndex = autoAudioStreamIndex
+            }
+            activeExternalAudioTrackIndex = audioStreamIndex >= 0 ? Int(audioStreamIndex) : nil
+        } else if let override = audioSourceStreamIndexOverride {
             if Self.isAudioStream(demuxer: audioDem, index: override) {
                 audioStreamIndex = override
                 EngineLog.emit(
@@ -2557,6 +2984,32 @@ public final class HLSVideoEngine: @unchecked Sendable {
         } else {
             audioStreamIndex = autoAudioStreamIndex
         }
+
+        if usingExternalAudioDemuxer,
+           let ext = externalAudioSource,
+           audioStreamIndex >= 0,
+           let sideAudioStream = audioDem.stream(at: audioStreamIndex) {
+            let vTb = videoTimeBase
+            mainVideoStartSeconds = (vTb.num > 0 && vTb.den > 0)
+                ? Double(firstKeyframePts) * Double(vTb.num) / Double(vTb.den) : 0
+            let sTb = sideAudioStream.pointee.time_base
+            let rawSideStart = sideAudioStream.pointee.start_time
+            sideAudioStartSeconds = (rawSideStart != Int64.min && sTb.num > 0 && sTb.den > 0)
+                ? Double(rawSideStart) * Double(sTb.num) / Double(sTb.den) : 0
+            sideAudioTimelineShiftSeconds =
+                (mainVideoStartSeconds - sideAudioStartSeconds) + ExternalAudioSource.clampOffset(ext.offsetSeconds)
+            if ext.offsetSeconds > 0, sessionAudioMoovPrimeFrame == nil {
+                sessionAudioMoovPrimeFrame = primeExternalAudioMoovFrameIfNeeded(
+                    side: audioDem,
+                    audioStreamIndex: audioStreamIndex,
+                    codecID: sideAudioStream.pointee.codecpar.pointee.codec_id
+                )
+            }
+        } else {
+            sideAudioTimelineShiftSeconds = 0
+            mainVideoStartSeconds = 0
+            sideAudioStartSeconds = 0
+        }
         var streamCopyAudio: HLSSegmentProducer.AudioConfig?
         var bridgePreferred = false
         var audioHLSCodecs: String?
@@ -2570,24 +3023,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
 
         if audioStreamIndex >= 0, let audioStream = audioDem.stream(at: audioStreamIndex) {
             let codecID = audioStream.pointee.codecpar.pointee.codec_id
-            // Live MPEG-TS probe (KiKA repro): find_stream_info bails before decoding an audio frame,
-            // leaving sample_rate=0. ASC synthesis and stream-copy both fail, silently degrading to
-            // video-only. Fill 48 kHz stereo AAC-LC (Jellyfin live transcode + DVB/IPTV ADTS default).
-            if isLiveSession, codecID == AV_CODEC_ID_AAC,
-               audioStream.pointee.codecpar.pointee.sample_rate == 0 {
-                audioStream.pointee.codecpar.pointee.sample_rate = 48000
-                if audioStream.pointee.codecpar.pointee.ch_layout.nb_channels <= 0 {
-                    av_channel_layout_default(&audioStream.pointee.codecpar.pointee.ch_layout, 2)
-                }
-                if audioStream.pointee.codecpar.pointee.profile < 0 {
-                    audioStream.pointee.codecpar.pointee.profile = 1  // FF_PROFILE_AAC_LOW
-                }
-                EngineLog.emit(
-                    "[HLSVideoEngine] audio: AAC stream had no codec parameters from the live "
-                    + "probe; assuming 48 kHz stereo AAC-LC (Jellyfin live transcode default)",
-                    category: .session
-                )
-            }
+            applyLiveEmptyAACDefaultIfNeeded(audioDem, streamIndex: audioStreamIndex)
             resolveUnlabelledTrueHDAtmos(
                 audioStream: audioStream, audioDemuxer: audioDem, streamIndex: audioStreamIndex)
             let compat = AudioCodecCompat.from(codecID)
@@ -2679,7 +3115,9 @@ public final class HLSVideoEngine: @unchecked Sendable {
                     sourceTimeBase: audioStream.pointee.time_base,
                     bridge: nil,
                     stripAacAdts: stripAdts,
-                    language: audioLanguage
+                    language: audioLanguage,
+                    statesAACPriming: AACPrimingEditList.sourceStatesPriming(
+                        audioStream, containerFormatName: audioDem.containerFormatName)
                 )
                 // Audio fallback duration from codec-fixed frame sizes (AC3/EAC3=1536, AAC=1024).
                 let acp = audioStream.pointee.codecpar.pointee
@@ -2881,7 +3319,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
         let manifestCodecs = audioHLSCodecs.map { "\(primaryCodecs),\($0)" } ?? primaryCodecs
         // AE#418: a segment AVPlayer places is what moves the axis it reads.
         var segmentPlacedHandler: (@Sendable (Int) -> Void)?
-        var segmentServedHandler: (@Sendable (Int, Bool) -> Void)?
+        var segmentServedHandler: (@Sendable (Int, Bool, Double?) -> Void)?
         if !isLiveSession {
             segmentPlacedHandler = { [weak self] idx in
                 guard let self else { return }
@@ -2889,8 +3327,8 @@ public final class HLSVideoEngine: @unchecked Sendable {
             }
             // AE#418 round 7: a placement is a request that was ANSWERED, and an empty buffer says
             // nothing while the answer is outstanding.
-            segmentServedHandler = { [weak self] idx, delivered in
-                self?.recordSegmentDelivery(index: idx, delivered: delivered)
+            segmentServedHandler = { [weak self] idx, delivered, audioLeadIn in
+                self?.recordSegmentDelivery(index: idx, delivered: delivered, audioLeadIn: audioLeadIn)
             }
         }
         let providerSessionEpoch = sessionEpochSnapshot()
@@ -2909,6 +3347,7 @@ public final class HLSVideoEngine: @unchecked Sendable {
             audioLanguage: servedAudioLanguage,
             audioChannelCount: servedAudioChannels,
             audioIsAtmosStreamCopy: servedAudioIsAtmosStreamCopy,
+            jocObjectsProbe: servedAudioIsAtmosStreamCopy ? jocObjectsProbe : nil,
             audioMenuChoices: savedAudioConfig == nil ? [] : audioTrackChoicesForSession,
             servedAudioTrackID: Int(audioStreamIndex),
             videoLayout: stereoSignal != nil ? StereoVideoSignal.videoLayout : nil,
@@ -2944,6 +3383,9 @@ public final class HLSVideoEngine: @unchecked Sendable {
                     expectedSessionEpoch: providerSessionEpoch
                 )
             },
+            continuousFoldHandler: isLiveSession ? nil : { [weak self] idx in
+                self?.skipPastFold(at: idx)
+            },
             // #358: a plan index no keyframe can open, asked for twice. Nothing downstream recovers
             // from it, so the session ends with an error the host can act on instead of a picture
             // that never moves again while the engine still reports playing.
@@ -2966,7 +3408,8 @@ public final class HLSVideoEngine: @unchecked Sendable {
                 self?.demuxerBytesFetched ?? 0
             },
             // #93 residual: the first producer may be anchored at the resume segment; without this
-            // the cold-start heuristic (abs(index - lastRestartIndex) > 2) restarts it immediately.
+            // the cold-start rule (an empty-cache index below lastRestartIndex, or more than 2 past it)
+            // restarts it immediately.
             // AE#1128: only a keyframe-aligned plan lets the media playlist call its segments independent.
             segmentsStartOnRandomAccess: planBoundariesClaimRandomAccess,
             initialRestartIndex: initialProducerBaseIndex,
@@ -3023,6 +3466,19 @@ public final class HLSVideoEngine: @unchecked Sendable {
                 prod.positionBeforeFirstRead = { seek(dem) }
             } else {
                 seek(dem)
+            }
+        }
+        if !isLiveSession, let side = sideAudioDemuxer, let ext = externalAudioSource {
+            let vTb = savedVideoConfig?.timeBase ?? AVRational(num: 1, den: 1000)
+            let mainTargetSeconds: Double = {
+                if initialProducerBaseIndex > 0, initialProducerBaseIndex < plan.count,
+                   vTb.num > 0, vTb.den > 0 {
+                    return Double(plan[initialProducerBaseIndex].startPts) * Double(vTb.num) / Double(vTb.den)
+                }
+                return mainVideoStartSeconds
+            }()
+            if initialProducerBaseIndex > 0 || ext.offsetSeconds < -0.25 || sessionAudioMoovPrimeFrame != nil {
+                seekSideAudioDemuxer(side, forMainTargetSeconds: mainTargetSeconds)
             }
         }
         // #416: the pump harvests every subtitle packet it demuxes, so where it OPENS is where its
@@ -3224,6 +3680,8 @@ public final class HLSVideoEngine: @unchecked Sendable {
             }
         }
         self.servedSourceIsHDR = videoRange != .sdr
+        self.servedVideoRange = videoRange
+        self.servedDolbyVisionNeedsMasterBrand = prov.masterSupplementalCodecs != nil
         self.servedDolbyVisionConversion = convertP7ToProfile81 ? .profile7ToProfile81 : nil
         EngineLog.emit("[HLSVideoEngine] serving on \(url.absoluteString) (dvModeAvailable=\(dvModeAvailable) effectiveDvMode=\(effectiveDvMode) panelIsHDR=\(panelIsInHDRMode) displaySupportsHDR=\(displaySupportsHDR) matchContent=\(matchContentEnabled) sourceIsHDR=\(videoRange != .sdr || effectiveDvMode) useMaster=\(useMasterPlaylist) videoRange=\(videoRange) dvVariant=\(dvVariant) audioLang=\(servedAudioLanguage ?? "none"))")
         return url
@@ -3453,6 +3911,22 @@ hasIFrameRendition: Bool = false,
     /// (`AetherEngine.nativeSubtitleRenditionsServed`) rather than the input.
     private(set) var servedSourceIsHDR: Bool = false
 
+    /// The served video stream is H.264, read off this session's own codecpar after `start()`.
+    private(set) var servedVideoIsH264: Bool = false
+
+    /// The range the mounted route serves (`CodecRoute.videoRange`), which is what reaches the display:
+    /// SDR for a Dolby Vision Profile 8.2 whose record the route strips, whatever the source's record
+    /// claims. Read after `start()`; feeds `AetherEngine.dynamicRangeState`.
+    private(set) var servedVideoRange: HLSVideoRange = .sdr
+
+    /// The served Dolby Vision reaches the display only through the primary master's SUPPLEMENTAL-CODECS
+    /// brand (`db1p` / `db4h`): a cross-compatible Profile 8.1, 8.4, a converted 7, or AV1 10.1 / 10.4,
+    /// whose sample entry is the base layer's own. The reduced master and the media playlist drop that
+    /// brand, and without it AVPlayer presents the HDR10 or HLG base (see `CodecRoutePolicy`). False for a
+    /// route that carries Dolby Vision in its sample entry (`dvh1` / `dav1`) and for one with none.
+    /// Read after `start()`; feeds `AetherEngine.dynamicRangeState`.
+    private(set) var servedDolbyVisionNeedsMasterBrand = false
+
     /// The Dolby Vision rewrite the producer applies to every served video packet, nil when it serves the
     /// source's own profile. Read after `start()`; published as `AetherEngine.dolbyVisionConversion`.
     private(set) var servedDolbyVisionConversion: DolbyVisionConversion?
@@ -3465,13 +3939,37 @@ hasIFrameRendition: Bool = false,
     /// reloads the same master with a fresh asset while the DV/HDCP link warms. Nil before start.
     public var masterPlaylistURL: URL? { server?.playlistURL }
 
+    /// AE#1217: see `HLSLocalServer.ensureListening()`. True for a session without a server of its own
+    /// (the remote-HLS bypass), which has no port to lose.
+    func ensureServerListening() -> Bool {
+        restartLock.lock()
+        let server = self.server
+        restartLock.unlock()
+        guard let server else { return true }
+        return server.ensureListening()
+    }
+
+    /// A media request on the loopback is waiting on the producer and its client still reads. False
+    /// without a server of our own. See `HLSLocalServer.hasWaitingMediaServe`.
+    var hasWaitingMediaServe: Bool {
+        restartLock.lock()
+        let server = self.server
+        restartLock.unlock()
+        return server?.hasWaitingMediaServe ?? false
+    }
+
     /// HDR-preserving reduced master URL (#98), subtitle-preserving fallback for the #35 cold-DV gate.
     public var reducedHDRMasterPlaylistURL: URL? { server?.reducedHDRMasterPlaylistURL }
+    var masterCarriesSupplementalCodecs: Bool { server?.masterCarriesSupplementalCodecs ?? false }
 
     /// True once the loopback server has handed out an init or media segment this session (#227). The
     /// AirPlay watchdog reads it: a receiver that refuses the manifest asks for playlists and never for a
     /// segment, which separates a refusal from a clock that is merely paused.
     public var hasServedMediaSegment: Bool { server?.hasServedMediaSegment ?? false }
+
+    /// AE#1150: init and media segment requests an AirPlay receiver made, not this device's own player.
+    /// The watchdog compares it against its value at arming.
+    var receiverMediaRequestCount: Int { server?.receiverMediaRequestCount ?? 0 }
 
     /// Flip the serving flag after the engine has reloaded the media playlist on a display rejection.
     func markServingMediaAfterFallback() {
@@ -3804,7 +4302,8 @@ hasIFrameRendition: Bool = false,
         restartLock.unlock()
         guard let prov else { return nil }
         guard let seg = prov.thumbnailSegment(atSeconds: seconds),
-              let initData = prov.peekInitSegment() else { return nil }
+              let initSegment = prov.peekInitSegmentWithGeneration() else { return nil }
+        let initData = initSegment.data
         anchorShiftLock.lock()
         let carried = isLiveSession ? 0 : epochAxisByIndex.carried(at: seg.index)
         anchorShiftLock.unlock()
@@ -3813,7 +4312,9 @@ hasIFrameRendition: Bool = false,
               let inode = attributes[.systemFileNumber] as? NSNumber,
               let size = attributes[.size] as? NSNumber,
               let modified = attributes[.modificationDate] as? Date else { return nil }
-        let identity = "\(volume.uint64Value):\(inode.uint64Value):\(size.uint64Value):\(modified.timeIntervalSince1970):" + initData.base64EncodedString()
+        // The init is named by its generation: base64 of the whole init, twice per scrub still, was
+        // the old way to tell two inits apart.
+        let identity = "\(volume.uint64Value):\(inode.uint64Value):\(size.uint64Value):\(modified.timeIntervalSince1970):init\(initSegment.generation)"
         return ScrubThumbnailSource(segmentIndex: seg.index, startSeconds: seg.startSeconds, durationSeconds: seg.durationSeconds,
                                     carriedOffset: carried, identity: identity,
                                     initData: initData, segmentURL: seg.fileURL)
@@ -4321,6 +4822,8 @@ hasIFrameRendition: Bool = false,
         closeUnusedCustomIFrameReader()
         savedVideoConfig = nil
         savedAudioConfig = nil
+        let transcoder = videoTranscoder
+        videoTranscoder = nil
         let ownedParams = ownedCodecParams
         ownedCodecParams = []
         let reopening = reopenDemuxer
@@ -4336,8 +4839,13 @@ hasIFrameRendition: Bool = false,
         // The restart that opened it closes it once it sees the epoch moved.
         restartReopening?.markClosed()
         // Close before waitForFinish: cancels the reader's FIFO so a pump parked in a blocking
-        // custom-IO read unblocks (mirrors markClosed for URL demuxers).
-        reopenReader?.close()
+        // custom-IO read unblocks (mirrors markClosed for URL demuxers). Permanent session stop
+        // also invalidates any reopen ingest reader's tune-scoped URLSession.
+        if let ingestReopen = reopenReader as? HLSLiveIngestReader {
+            ingestReopen.invalidateTransport()
+        } else {
+            reopenReader?.close()
+        }
 
         p?.stop()
 
@@ -4379,6 +4887,7 @@ hasIFrameRendition: Bool = false,
             d?.close()
             sd?.close()
             preopened?.close()
+            transcoder?.invalidate()
             _ = ownedParams
         }
     }
@@ -4409,7 +4918,9 @@ hasIFrameRendition: Bool = false,
                 codecTagOverride: cfg.codecTagOverride, doviConfig: cfg.doviConfig,
                 colorOverride: cfg.colorOverride, extradataOverride: cfg.extradataOverride,
                 convertsAnnexBSamples: cfg.convertsAnnexBSamples,
-                nalFramingLatch: cfg.nalFramingLatch, stereo: cfg.stereo),
+                nalFramingLatch: cfg.nalFramingLatch, stereo: cfg.stereo,
+                // The I-frame rendition presents at the main rendition's size, or trick play jumps.
+                declaredPictureArea: cfg.declaredPictureArea),
             stagingDir: staging)
         let format: IFrameRenditionFormat
         let buildFragment: (Data, Int, IFrameRendition.Entry) -> IFrameFragmentBuilder.Output?
@@ -4465,20 +4976,23 @@ hasIFrameRendition: Bool = false,
             extradata: cfg.codecpar.pointee.extradata.map { UnsafePointer($0) },
             size: Int(cfg.codecpar.pointee.extradata_size))
         let url = sourceURL, headers = sourceHTTPHeaders, headerStore = requestHeaders
+        let decryption = openProfile.decryption
         let reader = IFrameSideReader(
             open: { dem in
                 if let custom {
                     try dem.open(reader: custom.reader, formatHint: custom.formatHint,
-                                 profile: .iFrameSideDemuxer)
+                                 profile: DemuxerOpenProfile.iFrameSideDemuxer.withDecryption(decryption))
                 } else {
                     try dem.open(url: url, extraHeaders: headers,
-                                 profile: DemuxerOpenProfile.iFrameSideDemuxer.withRequestHeaders(headerStore),
+                                 profile: DemuxerOpenProfile.iFrameSideDemuxer.withRequestHeaders(headerStore)
+                                    .withDecryption(decryption),
                                  isLive: false)
                 }
             },
             cleanup: { custom?.reader.close() },
             convertP7ToProfile81: cfg.convertP7ToProfile81,
-            nalFraming: framing)
+            nalFraming: framing,
+            stripHDR10PlusCodec: stripsHDR10Plus ? cfg.codecpar.pointee.codec_id : nil)
         return IFrameRendition(
             entries: entries,
             cache: cache,
@@ -4597,6 +5111,7 @@ hasIFrameRendition: Bool = false,
             video: cfg,
             audio: savedAudioConfig,
             sideAudioDemuxer: sideAudioDemuxer,
+            sideAudioTimelineShiftSeconds: sideAudioTimelineShiftSeconds,
             cache: cache,
             baseIndex: baseIndex,
             targetSegmentDurationSeconds: liveCutTargetSeconds,
@@ -4641,7 +5156,14 @@ hasIFrameRendition: Bool = false,
         prod.sideReaderLinkGate = sideReaderLinkGate
         // AE#850: one verdict for the session, so a restart does not re-measure the relaxed class.
         prod.relaxationVerdict = pumpRelaxationVerdict
+        // AE#1257: a restarted or reopened producer starts an empty ring; the source may resume
+        // elsewhere, and a carried ring would put a hole into a recording from the past.
+        if isLiveSession, recordingLookbackSeconds > 0 {
+            prod.recordingTap.enableLookback(seconds: recordingLookbackSeconds,
+                                             descriptors: prod.makeRecordingDescriptors())
+        }
         prod.playedMediaLedger = playedMediaLedger
+        prod.jocObjectsProbe = jocObjectsProbe
         prod.sourceAnnouncesDiscontinuities = liveSourceAnnouncesDiscontinuities
         prod.onFirstHDR10PlusDetected = { [weak self] in
             guard let self else { return }
@@ -4649,6 +5171,16 @@ hasIFrameRendition: Bool = false,
                 guard self.advertisesHDR10Plus else { return }
             }
             self.notifyHDR10PlusOnce()
+        }
+        // A replaced producer's late toggle must not overwrite the installed one's state.
+        prod.onFelFoldState = { [weak self] state in
+            guard let self, self.isInstalledProducer(producerEpoch) else { return }
+            self.onDolbyVisionFoldState?(state)
+        }
+        prod.onAudioHole = { [weak self] from, to in
+            // A replaced producer's holes sit on its own shift.
+            guard let self, self.isInstalledProducer(producerEpoch) else { return }
+            self.noteDamagedStretch(fromItemSeconds: from, toItemSeconds: to)
         }
         prod.onVideoShiftKnown = { [weak self] shiftPts, firstItemTfdtPts, normalizationShiftPts in
             self?.handleVideoShiftKnown(
@@ -4698,6 +5230,10 @@ hasIFrameRendition: Bool = false,
         }
         prod.videoPacketTapProvider = { [weak self] in
             self?.videoPacketTapSnapshot()
+        }
+        prod.stripsHDR10Plus = stripsHDR10Plus
+        prod.videoPacketMetadataObserverProvider = { [weak self] in
+            self?.videoPacketMetadataObserverSnapshot()
         }
         // Sodalite#32: build the tap routes lazily on the first producer that has stores + stream
         // indices (the host sets both before start()), then wire the tap onto every producer.
@@ -4818,6 +5354,19 @@ hasIFrameRendition: Bool = false,
         if placementAlreadyHappened {
             handleSegmentPlaced(at: index)
         }
+    }
+
+    /// AE#1211: how late the segment last served at `index` starts its audio against its picture, 0
+    /// when none was served there. Kept for every segment, not only an epoch's first: a run AVPlayer
+    /// rebuilds at a segment cut inside a running epoch opens on audio routed by its own timestamp,
+    /// up to one packet past the boundary. Taken when the bytes were served, so it describes what
+    /// AVPlayer holds even if the cache re-adopts or evicts that index before the reading.
+    private func audioLeadIn(atSegment index: Int) -> Double {
+        anchorShiftLock.lock()
+        let leadIn = segmentDeliveryByIndex[index]?.audioLeadIn
+        anchorShiftLock.unlock()
+        guard let leadIn, leadIn.isFinite else { return 0 }
+        return max(0, leadIn)
     }
 
     /// AE#418 round 2: AVPlayer put the segment at `index` into its timeline, so whatever that
@@ -5093,11 +5642,19 @@ hasIFrameRendition: Bool = false,
         openingSegmentStart: Double,
         worth: Double,
         assumedBase: Double,
-        standingAxis: Double
+        standingAxis: Double,
+        openingAudioLeadIn: Double = 0
     ) -> (axis: Double, runStart: Double)? {
-        guard let holding = ranges.first(where: {
+        guard let held = ranges.first(where: {
             $0.0.isFinite && $0.1.isFinite && $0.0 <= landingItemSeconds && landingItemSeconds <= $0.1
         }) else { return nil }
+        // AE#1247: a run that opens at the landing is the seek itself, not the segment's position.
+        // The sampler reads again once AVPlayer has filled it in below.
+        guard !runOpensAtSeekLanding(
+            held.0, seekLanding: landingItemSeconds, exemptSeam: nil) else { return nil }
+        // AE#1211: where the picture of the run begins, which is the held start less the time its
+        // opening segment's audio starts late.
+        let holding = (held.0 - openingAudioLeadIn, held.1)
         let predicted = seamItemSeconds(advertisedStart: openingSegmentStart, currentShift: assumedBase)
         // Round 7's two admissible answers, asked at a landing instead of at a placement: a run opens
         // where the timeline this session knows would put this segment, or at the segment's own
@@ -5146,7 +5703,8 @@ hasIFrameRendition: Bool = false,
             landingItemSeconds: landingItemSeconds, ranges: ranges,
             openingSegmentStart: advertisedStart, worth: openingSourceShift,
             assumedBase: Self.placementBase(offset: standingOffset, displacement: displacement),
-            standingAxis: standing)
+            standingAxis: standing,
+            openingAudioLeadIn: audioLeadIn(atSegment: opening))
         else { return false }
         EngineLog.emit(
             "[HLSVideoEngine] #481 the run holding the landing at item "
@@ -5200,8 +5758,16 @@ hasIFrameRendition: Bool = false,
     /// AVPlayer puts a placed segment's first sample at its advertised start read through the axis the
     /// timeline already carries, so that one subtraction inverts the placement: the reading is the base
     /// it composed onto, whatever this side assumed.
-    static func measuredPlacementBase(advertisedStart: Double, observedItemStart: Double) -> Double {
-        return advertisedStart - observedItemStart
+    ///
+    /// AE#1211: `observedItemStart` is where AVPlayer holds BOTH tracks from, and an epoch whose first
+    /// audio packet presents after its first video frame has its run reported that much late while
+    /// the picture sits exactly on the seam. Read as a displacement, 57 ms of FLAC lead-in put the
+    /// clock 57 ms behind the picture for the rest of the stretch and taught the next composition the
+    /// same distance. The lead-in comes off before the subtraction.
+    static func measuredPlacementBase(
+        advertisedStart: Double, observedItemStart: Double, audioLeadIn: Double = 0
+    ) -> Double {
+        return advertisedStart - (observedItemStart - audioLeadIn)
     }
 
     /// AE#418 round 7: the run AVPlayer opened for THIS placement, identified by where it begins.
@@ -5228,20 +5794,53 @@ hasIFrameRendition: Bool = false,
     /// that read -10.125. The same burst on the wide fixture adopted a run 41.667 s away by the
     /// disjoint-from-the-baseline test, for a segment whose bytes were nowhere near it.
     static func placementRunStart(
-        ranges: [(Double, Double)], predictedSeam: Double, rawSeam: Double? = nil
+        ranges: [(Double, Double)], predictedSeam: Double, rawSeam: Double? = nil,
+        seekLanding: Double? = nil
     ) -> (start: Double, source: ReadingSource)? {
-        if let own = runOpening(at: predictedSeam, in: ranges) { return (own, .ownRun) }
-        if let raw = rawSeam, let rebuilt = runOpening(at: raw, in: ranges) {
+        if let own = runOpening(
+            at: predictedSeam, in: ranges, seekLanding: seekLanding, landingOnSeamReads: true) {
+            return (own, .ownRun)
+        }
+        if let raw = rawSeam, let rebuilt = runOpening(
+            at: raw, in: ranges, seekLanding: seekLanding, landingOnSeamReads: false) {
             return (rebuilt, .rebuiltTimeline)
         }
         return nil
     }
 
-    private static func runOpening(at seam: Double, in ranges: [(Double, Double)]) -> Double? {
+    private static func runOpening(
+        at seam: Double, in ranges: [(Double, Double)], seekLanding: Double?, landingOnSeamReads: Bool
+    ) -> Double? {
         return ranges
-            .filter { $0.0.isFinite && abs($0.0 - seam) <= placementSeamToleranceSeconds }
+            .filter {
+                $0.0.isFinite && abs($0.0 - seam) <= placementSeamToleranceSeconds
+                    && !runOpensAtSeekLanding(
+                        $0.0, seekLanding: seekLanding, exemptSeam: landingOnSeamReads ? seam : nil)
+            }
             .min(by: { abs($0.0 - seam) < abs($1.0 - seam) })?.0
     }
+
+    /// AE#1247: after an exact seek AVPlayer first reports a run that opens at the seek target and
+    /// only later, on some landings never, fills it in down to where the segment starts. That first
+    /// run says where AVPlayer was asked to go, not where it put the bytes, so a reading has to wait
+    /// for the backfill. Measured on `tc-bframes.mkv` (seg24 at 99.500): a seek to 99.7 read a base of
+    /// -0.179 s and a seek to 100.0 one of -0.479 s, and `sourceTime` stayed that far behind the
+    /// picture for the whole stretch. A landing further than `placementSeamToleranceSeconds` into the
+    /// segment was never affected, because its first run was out of reach anyway.
+    ///
+    /// `exemptSeam` is the one seam where a landing still reads: the position this session's axis
+    /// predicts, where the target and the segment's start are the same number. On the playlist
+    /// position of a timeline that carries an axis they are not, so the raw pass and the #481 landing
+    /// reading never exempt anything.
+    static func runOpensAtSeekLanding(_ runStart: Double, seekLanding: Double?, exemptSeam: Double?) -> Bool {
+        guard let seekLanding, abs(runStart - seekLanding) <= seekLandingMatchSeconds else { return false }
+        guard let exemptSeam else { return true }
+        return abs(seekLanding - exemptSeam) > seekLandingMatchSeconds
+    }
+
+    /// The seek goes out as a CMTime at timescale 600, so a target can move by up to 1/1200 s on the
+    /// way. Two milliseconds covers that and stays below half a frame at 240 fps.
+    static let seekLandingMatchSeconds = 0.002
 
     /// How far from its predicted seam a run can open and still be this placement's.
     ///
@@ -5256,8 +5855,19 @@ hasIFrameRendition: Bool = false,
     /// nobody holds never moved the axis. The reporter's run 1 kept a composition of -28.028 s for a
     /// placement whose producer was torn down with its segment discarded: unmeasurable, kept, and
     /// 4.5 s later the next measurable placement found the axis 33 ms from where it stood before it.
-    static func placementIsHeld(ranges: [(Double, Double)], seam: Double) -> Bool {
-        return ranges.contains { $0.0.isFinite && $0.1.isFinite && $0.0 <= seam && seam <= $0.1 }
+    static func placementIsHeld(
+        ranges: [(Double, Double)], seam: Double, seekLanding: Double? = nil
+    ) -> Bool {
+        return ranges.contains {
+            guard $0.0.isFinite, $0.1.isFinite else { return false }
+            if $0.0 <= seam && seam <= $0.1 { return true }
+            // AE#1247: a run AVPlayer opened at the seek target inside this segment holds its bytes
+            // from there on, and on some landings it never fills in below (seg24 at 99.500, seeks to
+            // 99.7 and 100.0). That is a placement nobody could measure, not one that never landed.
+            let above = $0.0 - seam
+            return above > seekLandingMatchSeconds && above <= placementSeamToleranceSeconds
+                && runOpensAtSeekLanding($0.0, seekLanding: seekLanding, exemptSeam: nil)
+        }
     }
 
     /// What a placement measured out of AVPlayer's own buffer says the axis is.
@@ -5281,10 +5891,12 @@ hasIFrameRendition: Bool = false,
     /// the next placement composed on top of it. Six such confirmations walked the error from 0.000 to
     /// 0.290 s, at which point the same check refused every reading for the rest of the session.
     static func placementReading(
-        advertisedStart: Double, worth: Double, assumedBase: Double, observedItemStart: Double
+        advertisedStart: Double, worth: Double, assumedBase: Double, observedItemStart: Double,
+        audioLeadIn: Double = 0
     ) -> PlacementReading? {
         let base = measuredPlacementBase(
-            advertisedStart: advertisedStart, observedItemStart: observedItemStart)
+            advertisedStart: advertisedStart, observedItemStart: observedItemStart,
+            audioLeadIn: audioLeadIn)
         guard base.isFinite else { return nil }
         return PlacementReading(
             base: base, axis: base + worth, seam: advertisedStart - base, residual: base - assumedBase)
@@ -5323,6 +5935,7 @@ hasIFrameRendition: Bool = false,
         lastPublishedPlacement = nil
         anchorShiftLock.unlock()
         guard let placement else { return }
+        let audioLeadIn = audioLeadIn(atSegment: placement.index)
         // PR #533 round 2: one worth, whichever timeline this was read off. A placement's bytes map
         // item time onto the source with the normalization they carry plus what their gate backed
         // off, and that is true of the run AVPlayer opened for them and of one it rebuilt; what the
@@ -5330,7 +5943,8 @@ hasIFrameRendition: Bool = false,
         // composition still worked in axis terms, where an AE#412 re-cut is worth nothing.
         guard let reading = Self.placementReading(
                 advertisedStart: placement.advertisedStart, worth: placement.worth,
-                assumedBase: placement.assumedBase, observedItemStart: observedItemStart)
+                assumedBase: placement.assumedBase, observedItemStart: observedItemStart,
+                audioLeadIn: audioLeadIn)
         else { return }
         // Round 7: only the run this placement opened says anything about where a placement sits. A
         // timeline AVPlayer rebuilt puts the segment on a base that is a statement about the rebuild,
@@ -5350,12 +5964,14 @@ hasIFrameRendition: Bool = false,
         // measures the same base and arrives at a different axis, and asking the residual would call
         // that a confirmation and publish nothing.
         let composedAxis = placement.assumedBase + placement.worth
+        let leadInClause = audioLeadIn > 0
+            ? " (audio from \(String(format: "%.3f", audioLeadIn))s after the picture)" : ""
         guard abs(reading.axis - composedAxis) > Self.axisRepublishEpsilonSeconds else {
             // Said out loud, because a check that only speaks when it disagrees cannot be told from one
             // that never ran. This is the line that says the axis is measured on this session.
             EngineLog.emit(
                 "[HLSVideoEngine] #418 seg\(placement.index) placement confirmed: AVPlayer holds it "
-                + "from item \(String(format: "%.3f", observedItemStart))s, base "
+                + "from item \(String(format: "%.3f", observedItemStart))s\(leadInClause), base "
                 + "\(String(format: "%.3f", reading.base))s as published; \(teaching.clause)",
                 category: .session
             )
@@ -5364,7 +5980,7 @@ hasIFrameRendition: Bool = false,
         EngineLog.emit(
             "[HLSVideoEngine] #418 seg\(placement.index) placed on base \(String(format: "%.3f", reading.base))s, "
             + "not \(String(format: "%.3f", placement.assumedBase))s (AVPlayer holds it from item "
-            + "\(String(format: "%.3f", observedItemStart))s, clock \(String(format: "%.3f", itemClock))s, "
+            + "\(String(format: "%.3f", observedItemStart))s\(leadInClause), clock \(String(format: "%.3f", itemClock))s, "
             + "residual \(String(format: "%+.3f", reading.residual))s): axis "
             + "\(String(format: "%.3f", composedAxis))s -> "
             + "\(String(format: "%.3f", reading.axis))s; \(teaching.clause)",
@@ -5491,7 +6107,7 @@ hasIFrameRendition: Bool = false,
     /// AE#418 round 7: what the local server made of the request this placement was counted from. A
     /// placement is a request that was ANSWERED, and a buffer that holds nothing says nothing while
     /// the answer is still outstanding.
-    func recordSegmentDelivery(index: Int, delivered: Bool) {
+    func recordSegmentDelivery(index: Int, delivered: Bool, audioLeadIn: Double? = nil) {
         guard !isLiveSession else { return }
         anchorShiftLock.lock()
         segmentDeliverySerial += 1
@@ -5500,7 +6116,7 @@ hasIFrameRendition: Bool = false,
             // checked within seconds of its own request.
             segmentDeliveryByIndex = segmentDeliveryByIndex.filter { abs($0.key - index) <= 64 }
         }
-        segmentDeliveryByIndex[index] = (segmentDeliverySerial, delivered)
+        segmentDeliveryByIndex[index] = (segmentDeliverySerial, delivered, audioLeadIn)
         if delivered, firstDeliveredIndexSinceSeek == nil { firstDeliveredIndexSinceSeek = index }
         anchorShiftLock.unlock()
     }
@@ -5524,9 +6140,13 @@ hasIFrameRendition: Bool = false,
     /// assumed, and through no base at all for a timeline AVPlayer rebuilt.
     var pendingPlacement: (seam: Double, rawSeam: Double)? {
         anchorShiftLock.lock()
-        defer { anchorShiftLock.unlock() }
-        guard let placement = lastPublishedPlacement else { return nil }
-        return (placement.advertisedStart - placement.assumedBase, placement.advertisedStart)
+        let placement = lastPublishedPlacement
+        anchorShiftLock.unlock()
+        guard let placement else { return nil }
+        // AE#1211: the run opens where both tracks have samples, which is this much past the seam.
+        let leadIn = audioLeadIn(atSegment: placement.index)
+        return (placement.advertisedStart - placement.assumedBase + leadIn,
+                placement.advertisedStart + leadIn)
     }
 
     /// Whether a placement is waiting to be measured. Nothing to verify means nothing to sample for.
@@ -5571,7 +6191,9 @@ hasIFrameRendition: Bool = false,
     /// is nothing to act on: live, no recorded reach for the landing segment, a random-access point
     /// already within reach below the target, or a re-cut whose gate did not open in time.
     func preparedSeekLanding(itemSeconds: Double) -> Double {
-        guard !isLiveSession, let provider else { return itemSeconds }
+        guard Self.seekLandingMayRecut(isLiveSession: isLiveSession,
+                                       sequentialOrigin: sequentialOriginPinsProducerToZero),
+              let provider else { return itemSeconds }
         dropUnstartedRecut()
         let index = segmentIndexForPlaylistTime(itemSeconds)
         guard let reach = provider.videoReach(at: index) else { return itemSeconds }
@@ -5682,6 +6304,12 @@ hasIFrameRendition: Bool = false,
         if landingReach.serves(offsetSeconds: offsetIntoSegment) { return false }
         guard let coveringSyncDistance else { return true }
         return coveringSyncDistance > coldSeekLookbackSeconds
+    }
+
+    /// AE#1117: a re-cut is a restart. Live has its own landing rules, and a sequential origin answers
+    /// every restart by failing the session with code -5, so a landing a little late beats a dead player.
+    static func seekLandingMayRecut(isLiveSession: Bool, sequentialOrigin: Bool) -> Bool {
+        !isLiveSession && !sequentialOrigin
     }
 
     /// `segmentPlan[index].startSeconds` on the AVPlayer/playlist axis, taking `restartLock` itself.
@@ -5926,7 +6554,8 @@ hasIFrameRendition: Bool = false,
             surfaceVODSourceFailure(FFmpegErr.eio, "Source cannot be repositioned")
             return .exhausted(firstReport: true)
         }
-
+        // AE#1217: a restart the player's own read-ahead caused is not published as a seek.
+        let readAhead = provider?.takeReadAheadRestart(idx) ?? false
         let request = RestartCoalescer.Request(
             index: idx,
             authoritative: authoritative,
@@ -5938,6 +6567,7 @@ hasIFrameRendition: Bool = false,
             restartLock.unlock()
             return .superseded
         }
+        if readAhead { readAheadRestartTargets.insert(idx) }
         let shouldRun = restartCoalescer.begin(request)
         restartLock.unlock()
         guard shouldRun else {
@@ -5952,22 +6582,27 @@ hasIFrameRendition: Bool = false,
         var publishedSeekInFlight = false
         var runOutcome = VODRestartRunOutcome()
         while true {
+            restartLock.lock()
+            let isReadAhead = readAheadRestartTargets.remove(targetRequest.index) != nil
+            let seekTime = segmentStartSecondsLocked(targetRequest.index)
+            restartLock.unlock()
             if !targetRequest.automatic {
-                let seekTime: Double?
-                restartLock.lock()
-                seekTime = segmentStartSecondsLocked(targetRequest.index)
-                restartLock.unlock()
-                onSeekStateChanged?(true, seekTime) // authoritative/scrub restarts keep existing behavior
-                publishedSeekInFlight = true
+                if isReadAhead, !publishedSeekInFlight {
+                    EngineLog.emit("[HLSVideoEngine] restart at idx=\(targetRequest.index) continues the player's read-ahead; "
+                                   + "not published as a seek", category: .session)
+                } else {
+                    onSeekStateChanged?(true, seekTime) // authoritative/scrub restarts keep existing behavior
+                    publishedSeekInFlight = true
+                }
             }
 
-            let result = performRestart(targetRequest)
+            let result = performRestart(targetRequest, suppressSeekPublish: isReadAhead && !publishedSeekInFlight)
             runOutcome.record(result)
             switch result {
             case .restarted:
-                if targetRequest.automatic { publishedSeekInFlight = true }
+                if targetRequest.automatic, !(isReadAhead && !publishedSeekInFlight) { publishedSeekInFlight = true }
             case .failed:
-                if targetRequest.automatic { publishedSeekInFlight = true }
+                if targetRequest.automatic, !(isReadAhead && !publishedSeekInFlight) { publishedSeekInFlight = true }
             case .deferred:
                 break
             case .exhausted(let firstReport):
@@ -5998,6 +6633,11 @@ hasIFrameRendition: Bool = false,
             targetRequest = nextRequest
         }
 
+        // A read-ahead target the coalescer folded into another one never ran; forget it, or a later
+        // scrub to that segment would go unpublished.
+        restartLock.lock()
+        readAheadRestartTargets.removeAll()
+        restartLock.unlock()
         if publishedSeekInFlight, isSessionEpochCurrent(requestEpoch) {
             onSeekStateChanged?(false, nil) // run settled; hand the falling edge to the landing watch (#38)
         }
@@ -6086,7 +6726,7 @@ hasIFrameRendition: Bool = false,
     }
 
     // Driven exclusively through requestRestart so bursts coalesce (#35).
-    private func performRestart(_ request: RestartCoalescer.Request) -> VODProviderRestartResult {
+    private func performRestart(_ request: RestartCoalescer.Request, suppressSeekPublish: Bool = false) -> VODProviderRestartResult {
         let idx = request.index
         restartGate.lock()
         defer { restartGate.unlock() }
@@ -6163,7 +6803,12 @@ hasIFrameRendition: Bool = false,
                 + "readerGrace=\(Int(VODAutomaticRestartBudget.freshReaderGrace))s",
                 category: .session
             )
-            onSeekStateChanged?(true, targetSeekSeconds)
+            if !suppressSeekPublish {
+                onSeekStateChanged?(true, targetSeekSeconds)
+            } else {
+                EngineLog.emit("[HLSVideoEngine] restart at idx=\(idx) continues the player's read-ahead; "
+                               + "not published as a seek", category: .session)
+            }
         }
 
         // AE#443: off `restartLock`, and before `old.stop()` releases the muxer its byte total is read
@@ -6259,12 +6904,19 @@ hasIFrameRendition: Bool = false,
         // seek fails fast instead of racing teardown.
         let seekStart = DispatchTime.now()
         // Disc plans use folded multi-clip timestamps that are not valid raw seek targets.
-        if activeDem.isDiscSource || !activeDem.seek(to: targetStartPts, streamIndex: videoStreamIndex) {
+        if savedVideoConfig?.transcoder != nil,
+           activeDem.seek(toKeyframeBefore: targetStartPts, streamIndex: videoStreamIndex, timeBase: videoTb) {
+            // The transcode route decodes up to the target, so it starts on the keyframe before it.
+        } else if activeDem.isDiscSource || !activeDem.seek(to: targetStartPts, streamIndex: videoStreamIndex) {
             let absoluteTargetSeconds = Double(targetStartPts) * Double(videoTb.num) / Double(videoTb.den)
             activeDem.seek(to: absoluteTargetSeconds)
         }
         // AE#782: after the seek, so a container whose seek reads (a TS bisection) spends none of it.
         activeDem.notePlaybackRepositioned()
+        if !isLiveSession, let side = sideAudioDemuxer {
+            let mainTargetSeconds = Double(targetStartPts) * Double(videoTb.num) / Double(videoTb.den)
+            seekSideAudioDemuxer(side, forMainTargetSeconds: mainTargetSeconds)
+        }
         // Re-arm bridge PTS rebase so the encoder timeline starts from the new demuxer cursor.
         ab?.startSegment()
         seekMs = msSince(seekStart)
@@ -6374,7 +7026,9 @@ extension HLSVideoEngine {
         let targetPts = plan[initialProducerBaseIndex].startPts
         let streamIndex = videoStreamIndex
         let tb = savedVideoConfig?.timeBase ?? AVRational(num: 1, den: 1000)
+        let transcodes = savedVideoConfig?.transcoder != nil
         return { dem in
+            if transcodes, dem.seek(toKeyframeBefore: targetPts, streamIndex: streamIndex, timeBase: tb) { return }
             // Disc plans use folded multi-clip timestamps that are not valid raw seek targets.
             if dem.isDiscSource || !dem.seek(to: targetPts, streamIndex: streamIndex) {
                 dem.seek(to: Double(targetPts) * Double(tb.num) / Double(tb.den))

@@ -747,6 +747,7 @@ enum TraktAuthStore {
             if scope != "1" { TraktKeychainStorage.shared.removeSession(for: "1") }
         }
         RemoteLibraryStore.clear(source: .trakt, profileId: ProfileSettings.activeProfileID)
+        TraktRatingsService.invalidateCache()
         NotificationCenter.default.post(name: changedNotification, object: nil)
         RemoteTrackingState.normalizeWatchProgressSource(in: defaults)
         RemoteTrackingState.normalizeLibrarySource(in: defaults)
@@ -1323,6 +1324,15 @@ private actor TraktRefreshCoordinator {
 
     private var nextGeneration = 0
     private var entries: [String: Entry] = [:]
+    private var refused: (token: String, at: Date)?
+
+    /// A token whose refresh failed isn't refreshed again by every request: once in 10 minutes.
+    func mayRefresh(rejected token: String) -> Bool {
+        guard let refused, refused.token == token else { return true }
+        return Date().timeIntervalSince(refused.at) > 600
+    }
+
+    func noteRefused(rejected token: String) { refused = (token, Date()) }
 
     func refresh(key: String, operation: @escaping () async -> Bool) async -> Bool {
         if let existing = entries[key] {
@@ -1596,7 +1606,7 @@ final class TraktAuthService {
         )
     }
 
-    fileprivate func authorizedGet<T: Decodable>(path: String) async throws -> T {
+    func authorizedGet<T: Decodable>(path: String) async throws -> T {
         let result: HTTPResult<T> = try await authorizedGetResult(path: path)
         return try result.valueOrThrow()
     }
@@ -1641,7 +1651,7 @@ final class TraktAuthService {
         request.httpMethod = "DELETE"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         do {
-            let (_, response) = try await session.data(for: request)
+            let (_, response) = try await sendRefreshingRejectedToken(request)
             guard let http = response as? HTTPURLResponse else { return false }
             return (200..<300).contains(http.statusCode) || http.statusCode == 404
         } catch {
@@ -1649,7 +1659,7 @@ final class TraktAuthService {
         }
     }
 
-    fileprivate func authorizedPost<T: Decodable, Body: Encodable>(path: String, body: Body) async throws -> T {
+    func authorizedPost<T: Decodable, Body: Encodable>(path: String, body: Body) async throws -> T {
         guard await refreshTokenIfNeeded() else {
             throw TraktServiceError.message("Not authenticated with Trakt.")
         }
@@ -1680,8 +1690,34 @@ final class TraktAuthService {
         return try await perform(request)
     }
 
+    /// Trakt can reject an access token before its stated expiry. A 401 on an authorized
+    /// request refreshes the token once and sends the request again, as MDBList and Simkl do.
+    private func sendRefreshingRejectedToken(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        let result = try await session.data(for: request)
+        guard (result.1 as? HTTPURLResponse)?.statusCode == 401,
+              request.url?.path.hasPrefix("/oauth/") == false,
+              let rejected = request.value(forHTTPHeaderField: "Authorization") else { return result }
+        let account = TraktAuthStore.accountBindingID(in: store)
+        // Another request may have replaced the token while this one was in flight.
+        if currentState().accessToken.map({ "Bearer \($0)" }) == rejected {
+            let mayTry = await TraktRefreshCoordinator.shared.mayRefresh(rejected: rejected)
+            guard mayTry else { return result }
+            guard await refreshTokenIfNeeded(force: true) else {
+                await TraktRefreshCoordinator.shared.noteRefused(rejected: rejected)
+                return result
+            }
+        }
+        // Never send one account's request with another's token.
+        guard ProfileSettings.isActiveStore(store),
+              TraktAuthStore.accountBindingID(in: store) == account,
+              let token = currentState().accessToken else { return result }
+        var retry = request
+        retry.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return try await session.data(for: retry)
+    }
+
     private func perform<T: Decodable>(_ request: URLRequest) async throws -> HTTPResult<T> {
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await sendRefreshingRejectedToken(request)
         guard let http = response as? HTTPURLResponse else {
             throw TraktServiceError.message("Invalid Trakt response.")
         }
@@ -1722,6 +1758,8 @@ final class TraktAuthService {
         let url = URL(string: "\(normalizedBase)/\(path)")!
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("no-cache, no-store", forHTTPHeaderField: "Cache-Control")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(TraktConfig.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(clientID, forHTTPHeaderField: "trakt-api-key")
@@ -1974,6 +2012,35 @@ struct TraktProgressService {
         }
 
         if notify {
+            NotificationCenter.default.post(
+                name: TraktSettingsStore.continueWatchingChangedNotification,
+                object: nil
+            )
+        }
+    }
+
+    /// Upgrades any optimistic local playback checkpoint when missing artwork or
+    /// metadata finishes resolving mid-session.
+    static func enrichLocalPlaybackCheckpoint(with resolvedMeta: NuvioMeta) {
+        let profileId = ContinueWatchingStore.activeProfileId
+        var didChange = false
+        localPlaybackCheckpoints = localPlaybackCheckpoints.map { checkpoint in
+            guard checkpoint.profileId == profileId,
+                  checkpoint.item.meta.id == resolvedMeta.id
+                    || WatchedStore.sameContent(checkpoint.item.meta, resolvedMeta) else {
+                return checkpoint
+            }
+            let updatedItem = checkpoint.item.enrichingMetadata(from: resolvedMeta, compactMeta: true)
+            if updatedItem != checkpoint.item {
+                didChange = true
+            }
+            return LocalPlaybackCheckpoint(
+                profileId: checkpoint.profileId,
+                source: checkpoint.source,
+                item: updatedItem
+            )
+        }
+        if didChange {
             NotificationCenter.default.post(
                 name: TraktSettingsStore.continueWatchingChangedNotification,
                 object: nil

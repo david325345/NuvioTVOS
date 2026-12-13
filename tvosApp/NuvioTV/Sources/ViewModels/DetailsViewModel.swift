@@ -1502,7 +1502,10 @@ class DetailsViewModel: ObservableObject {
             videoId: streamId,
             season: se.season,
             episode: se.episode,
-            forceRefresh: forceRefresh
+            forceRefresh: forceRefresh,
+            titleHint: uiState.meta?.name,
+            yearHint: uiState.meta?.year,
+            tmdbIDHint: uiState.meta?.tmdbId
         )
 
         // Seed UI from cache immediately (return-from-playback reuse).

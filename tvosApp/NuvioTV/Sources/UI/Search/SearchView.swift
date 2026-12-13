@@ -235,19 +235,27 @@ struct SearchView: View {
     // MARK: - Type filter
 
     private var typeFilter: some View {
-        HStack(spacing: 16) {
-            ForEach(SearchContentType.allCases) { type in
-                GlassChip(title: type.title, isSelected: viewModel.selectedType == type) {
-                    viewModel.setType(type)
+        GlassControlsContainer(spacing: 8) {
+            HStack(spacing: 16) {
+                ForEach(SearchContentType.allCases) { type in
+                    GlassChip(title: type.title, isSelected: viewModel.selectedType == type) {
+                        viewModel.setType(type)
+                    }
                 }
-            }
 
-            Spacer()
+                Spacer()
 
-            if !visibleResults.isEmpty {
-                Text(resultsCountLabel)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundColor(.white.opacity(0.5))
+                if viewModel.isLoading && !visibleResults.isEmpty {
+                    ProgressView()
+                        .scaleEffect(0.85)
+                        .tint(.white.opacity(0.6))
+                }
+
+                if !visibleResults.isEmpty {
+                    Text(resultsCountLabel)
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundColor(.white.opacity(0.5))
+                }
             }
         }
     }
@@ -259,15 +267,19 @@ struct SearchView: View {
         return viewModel.results.filter { !ContentReleasePolicy.isUnreleased($0) }
     }
 
+    private var isShowingBlockingLoading: Bool {
+        viewModel.isLoading && visibleResults.isEmpty
+    }
+
     @ViewBuilder
     private var resultsContainer: some View {
-        if viewModel.isLoading {
+        if isShowingBlockingLoading {
             centeredState {
                 ProgressView()
                     .scaleEffect(1.6)
                     .tint(.white)
             }
-        } else if let error = viewModel.error {
+        } else if let error = viewModel.error, visibleResults.isEmpty {
             centeredState {
                 messageState(icon: "wifi.exclamationmark", title: error)
             }
@@ -353,33 +365,35 @@ struct SearchView: View {
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(viewModel.recentSearches, id: \.self) { term in
-                        GlassChip(title: term, isSelected: false, leadingSystemImage: "clock.arrow.circlepath") {
-                            viewModel.applyRecent(term)
+                GlassControlsContainer(spacing: 6) {
+                    HStack(spacing: 12) {
+                        ForEach(viewModel.recentSearches, id: \.self) { term in
+                            GlassChip(title: term, isSelected: false, leadingSystemImage: "clock.arrow.circlepath") {
+                                viewModel.applyRecent(term)
+                            }
                         }
-                    }
 
-                    Button { viewModel.clearRecent() } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "trash")
-                            Text(L10n.string("action_clear", fallback: "Clear"))
+                        Button { viewModel.clearRecent() } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "trash")
+                                Text(L10n.string("action_clear", fallback: "Clear"))
+                            }
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundColor(clearRecentFocused ? .black : .white.opacity(0.85))
+                            .padding(.horizontal, 22)
+                            .frame(height: 50)
+                            .modifier(GlassChipBackground(filled: clearRecentFocused))
                         }
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(clearRecentFocused ? .black : .white.opacity(0.85))
-                        .padding(.horizontal, 22)
-                        .frame(height: 50)
-                        .modifier(GlassChipBackground(filled: clearRecentFocused))
+                        .buttonStyle(PosterCardButtonStyle())
+                        .focused($clearRecentFocused)
+                        .focusEffectDisabledIfAvailable()
+                        .scaleEffect(clearRecentFocused ? 1.06 : 1.0)
+                        .animation(.easeOut(duration: 0.14), value: clearRecentFocused)
                     }
-                    .buttonStyle(PosterCardButtonStyle())
-                    .focused($clearRecentFocused)
-                    .focusEffectDisabledIfAvailable()
-                    .scaleEffect(clearRecentFocused ? 1.06 : 1.0)
-                    .animation(.easeOut(duration: 0.14), value: clearRecentFocused)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 4)
+                    .padding(.trailing, 80)
                 }
-                .padding(.vertical, 8)
-                .padding(.horizontal, 4)
-                .padding(.trailing, 80)
             }
             .scrollClipDisabledIfAvailable()
         }
@@ -535,6 +549,8 @@ struct GlassChip: View {
 struct GlassCapsule: ViewModifier {
     let focused: Bool
 
+    @Environment(\.onGlassPanel) private var onGlassPanel
+
     func body(content: Content) -> some View {
         glassed(content)
             .overlay(
@@ -549,8 +565,8 @@ struct GlassCapsule: ViewModifier {
 
     @ViewBuilder
     private func glassed(_ content: Content) -> some View {
-        if #available(tvOS 26.0, *), AppleTVCapability.current.supportsLiquidGlass {
-            content.glassEffect(.regular, in: Capsule())
+        if #available(tvOS 26.0, *), AppleTVCapability.current.supportsLiquidGlass, !onGlassPanel {
+            content.glassEffect(.regular.interactive(), in: Capsule())
         } else {
             content.background(.ultraThinMaterial, in: Capsule())
         }
@@ -593,7 +609,7 @@ struct GlassChipBackground: ViewModifier {
         if filled {
             content.background(Color.white, in: Capsule())
         } else if #available(tvOS 26.0, *), AppleTVCapability.current.supportsLiquidGlass {
-            content.glassEffect(.regular, in: Capsule())
+            content.glassEffect(.regular.interactive(), in: Capsule())
         } else {
             content.background(.ultraThinMaterial, in: Capsule())
         }
