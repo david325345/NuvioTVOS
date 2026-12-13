@@ -42,6 +42,8 @@ In Edit Collection:
 - **View mode**: how an opened folder looks: **Tabs** (a grid with a tab per source), **Rows** (a row per source) or **Follow layout** (like your Home layout).
 - [Show focused-title hero](setting:tvos_settings_show_focused_hero) (on): the focused title's backdrop, logo and details above the rows.
 
+![Settings › Layout › Collections › Collection pages in sidebar](images/layout-discovery-collections-collections-collection-pages-in-sidebar.jpg)
+
 In the Collections list, for each collection: its Home switch shows or hides it on Home. [Collection pages in sidebar](setting:collection_home_sidebar_title) gives each folder a page of its own in the sidebar, using your Home layout; while it's on, the view options above follow Home and can't be changed ("Turn off collection pages in sidebar to change these options").
 
 The order of collections among the other Home rows is set in Home Catalogs (Catalog Order).

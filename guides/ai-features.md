@@ -34,7 +34,7 @@ Where: Settings › Integrations › Surprise Me. A tab that suggests movies and
 
 ## Settings Assistant
 
-![Settings › Integrations › Surprise Me › AI (optional) › AI Provider](images/integrations-surprise-me-ai-optional-ai-provider.jpg)
+![Settings › Integrations › Settings Assistant › AI › AI Provider](images/integrations-settings-assistant-ai-ai-provider.jpg)
 
 Where: Settings › Integrations › Settings Assistant. Answers a question typed in the Settings search ("how do I set up AIOStreams?") after you select Ask AI, from the list of Nuvio's settings and these guides, and lists the settings it names. [AI Provider](setting:surprise_me_ai_provider;page=settingsAssistant), the key (shared with Surprise Me for the same provider) and [Model](setting:surprise_me_ai_model;page=settingsAssistant); [Update Guides](setting:settings_assistant_update_guides) downloads the guides again. With [Guides in Search](setting:settings_assistant_guides_in_search) off, the Settings search finds settings only (for the whole Apple TV); Ask AI still uses the guides. The provider gets your question, the settings' names and descriptions (not their values) and the guides.
 
