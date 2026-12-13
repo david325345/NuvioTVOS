@@ -38,3 +38,43 @@ integrations-anime-integrations-kitsu-kitsu-titles-search-kitsu	settings_kitsu_s
 integrations-anime-integrations-kitsu-kitsu-titles-convert-ids-for-other-add-ons	settings_anilist_convert_ids;group=settings_kitsu_section_titles	built again 10.0; reached 11.6
 integrations-anime-integrations-kitsu-kitsu-titles-find-on-kitsu	settings_kitsu_find_in_menu	reached 10.9; built again 11.5; reached 12.7
 integrations-anime-integrations-kitsu-kitsu-titles-title-language	settings_anilist_title_language;group=settings_kitsu_section_titles	built again 10.5; reached 11.4; reached 12.1
+integrations-anime-integrations-kitsu-kitsu-titles-seasons	settings_anilist_seasons;group=settings_kitsu_section_titles	reached 10.6; built again 10.9; reached 12.2
+integrations-anime-integrations-kitsu-kitsu-titles-episode-titles-and-pictures	settings_anilist_episode_details;group=settings_kitsu_section_titles	built again 10.2; reached 12.1
+integrations-anime-integrations-kitsu-kitsu-titles-adult-titles	settings_anilist_adult;group=settings_kitsu_section_titles	reached 10.1; built again 10.5; reached 11.5
+integrations-anime-integrations-kitsu-account-email-or-name	settings_kitsu_user	reached 10.0; built again 10.3; reached 11.3
+integrations-anime-integrations-kitsu-status-test-connection	settings_anilist_test;group=settings_anilist_section_status;page=animeIntegrations%3Ekitsu	built again 10.4; reached 11.1; reached 11.8
+integrations-anime-integrations-kitsu-status-clear-saved-answers	settings_anilist_clear_cache;group=settings_anilist_section_status;page=animeIntegrations%3Ekitsu	reached 11.0; built again 11.7; reached 12.8
+integrations-anime-integrations-myanimelist-myanimelist-titles-mal-titles	settings_mal_titles	built again 9.8; reached 11.4
+integrations-anime-integrations-myanimelist-myanimelist-titles-convert-ids-for-other-add-o	settings_anilist_convert_ids;group=settings_mal_section_titles	built again 11.4; reached 11.7; reached 12.5
+integrations-anime-integrations-myanimelist-myanimelist-titles-title-language	settings_anilist_title_language;group=settings_mal_section_titles	reached 10.4; built again 10.8; reached 11.8
+integrations-anime-integrations-myanimelist-myanimelist-titles-seasons	settings_anilist_seasons;group=settings_mal_section_titles	built again 10.7; reached 11.2; reached 11.7
+integrations-anime-integrations-myanimelist-myanimelist-titles-episode-titles-and-pictures	settings_anilist_episode_details;group=settings_mal_section_titles	reached 10.0; built again 10.3; reached 11.3
+integrations-anime-integrations-myanimelist-status-last-title-or-search	settings_mal_status_titles;group=settings_anilist_section_status;page=animeIntegrations%3Emal	reached 10.9; built again 11.3; reached 12.4
+integrations-anime-integrations-myanimelist-status-tenrai-and-mal-api	settings_mal_status_service	reached 13.4; built again 14.0; reached 15.1
+integrations-anime-integrations-myanimelist-status-clear-saved-answers	settings_anilist_clear_cache;group=settings_anilist_section_status;page=animeIntegrations%3Emal	built again 10.7; reached 10.9; reached 11.9
+integrations-anime-integrations-myanimelist-ratings-mal-reviews	settings_mal_reviews	built again 9.9; reached 11.0; reached 11.1
+integrations-anime-integrations-myanimelist-home-mal-catalogs	settings_mal_catalogs	built again 9.5; reached 10.6; reached 10.7
+integrations-anime-integrations-myanimelist-home-adult-titles	settings_anilist_adult;group=settings_mal_section_home	built again 10.1; reached 12.0
+integrations-anime-integrations-myanimelist-account-client-id	settings_anilist_client_id;group=settings_anilist_section_account	built again 10.3; reached 11.0; reached 11.6
+integrations-anime-integrations-anilist-anilist-enable-anilist	settings_anilist_enable	built again 10.1; reached 11.0; reached 12.2
+integrations-anime-integrations-anilist-anilist-convert-ids-for-other-add-ons	settings_anilist_convert_ids;group=settings_anilist_setup_title	reached 9.9; built again 10.5; reached 11.8
+integrations-anime-integrations-anilist-titles-title-language	settings_anilist_title_language;group=settings_anilist_section_titles	built again 9.5; reached 10.6; reached 10.8
+integrations-anime-integrations-anilist-home-and-search-find-on-anilist	settings_anilist_find_in_menu	built again 9.8; reached 11.4
+integrations-anime-integrations-anilist-add-ons-and-offline-tables-offline-tables	settings_anilist_offline_tables	built again 10.1; reached 11.3
+integrations-anime-integrations-anilist-client-id	settings_anilist_client_id;group=	built again 10.1; reached 10.9; reached 11.4
+integrations-anime-integrations-anilist-status-anilist	settings_anilist_status	reached 10.0; built again 10.5; reached 13.1
+integrations-anime-integrations-anilist-status-reviews	settings_anilist_status_reviews	built again 10.1; reached 10.9; reached 12.0
+integrations-anime-integrations-anilist-status-test-connection	settings_anilist_test;group=settings_anilist_section_status;page=animeIntegrations%3EaniList	built again 10.1; reached 12.2
+integrations-tmdb-tmdb-setup-tmdb-api-key	settings_tmdb_api_key	built again 9.7; reached 10.8; reached 11.1
+integrations-tmdb-tmdb-setup-enable-tmdb	settings_tmdb_enable	reached 9.6; built again 10.2; reached 11.8
+integrations-tmdb-modules-home-screen-enrichment	settings_tmdb_module_home_enrichment	built again 9.6; reached 10.3; reached 10.6
+integrations-tmdb-modules-trailers	settings_tmdb_module_trailers	reached 9.6; built again 10.1; reached 11.2
+integrations-tmdb-modules-basic-info	settings_tmdb_module_basic_info	reached 9.7; built again 10.1; reached 11.5
+integrations-tmdb-modules-details	settings_tmdb_module_details	reached 9.6; built again 10.0; reached 11.3
+integrations-tmdb-modules-credits	settings_tmdb_module_credits	reached 9.6; built again 10.1; reached 11.4
+integrations-tmdb-modules-networks	settings_tmdb_module_networks	reached 9.5; built again 9.9; reached 11.7
+integrations-tmdb-modules-episodes	settings_tmdb_module_episodes	built again 10.0; reached 11.0; reached 11.3
+integrations-tmdb-modules-season-posters	settings_tmdb_module_season_posters	reached 12.4; built again 13.5; reached 15.3
+integrations-tmdb-modules-collections	settings_tmdb_module_collections	reached 9.9; built again 10.4; reached 11.5
+integrations-mdblist-ratings-badges-api-key-mdblist-setup-mdblist-api-key	settings_mdblist_api_key	reached 9.9; built again 10.6; reached 11.8
+subtitle-style-custom-fonts-add-fonts-keep-the-same-address	subtitle_custom_fonts_keep_address	reached 9.4; built again 10.3; reached 11.7
