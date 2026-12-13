@@ -78,3 +78,43 @@ integrations-tmdb-modules-season-posters	settings_tmdb_module_season_posters	rea
 integrations-tmdb-modules-collections	settings_tmdb_module_collections	reached 9.9; built again 10.4; reached 11.5
 integrations-mdblist-ratings-badges-api-key-mdblist-setup-mdblist-api-key	settings_mdblist_api_key	reached 9.9; built again 10.6; reached 11.8
 subtitle-style-custom-fonts-add-fonts-keep-the-same-address	subtitle_custom_fonts_keep_address	reached 9.4; built again 10.3; reached 11.7
+subtitle-style-custom-fonts-add-fonts-from-a-link	subtitle_custom_fonts_link	reached 9.4; built again 9.9; reached 11.2
+integrations-surprise-me-tab-show-surprise-me	surprise_me_show_tab	reached 10.2; built again 11.2; reached 12.3
+integrations-surprise-me-ai-optional-ai-provider	surprise_me_ai_provider;group=surprise_me_group_ai	reached 10.4; built again 11.0; reached 12.9
+integrations-surprise-me-for-you-rows-series-for-you	ai_catalog_series_toggle	built again 10.3; reached 11.5; reached 11.8
+integrations-surprise-me-for-you-rows-anime-series-for-you	ai_catalog_anime_series_toggle	reached 10.2; built again 10.8; reached 12.8
+integrations-settings-assistant-ai-ai-provider	surprise_me_ai_provider;group=settings_assistant_group_ai	reached 10.2; built again 11.4; reached 12.4
+integrations-settings-assistant-guides-update-guides	settings_assistant_update_guides	built again 10.3; reached 11.1; reached 11.4
+integrations-ai-subtitle-translation-ai-provider-gemini-model	settings_ai_subtitles_gemini_model	reached 10.0; built again 10.7; reached 12.4
+integrations-ai-subtitle-translation-ai-provider-enable-ai-translation	settings_ai_subtitles_enable	reached 10.5
+integrations-ai-subtitle-translation-translation-translate-to	settings_ai_subtitles_translate_to	built again 10.9; not shown 17.5
+integrations-ai-subtitle-translation-translation-auto-select-mode	settings_ai_subtitles_auto_select	built again 11.6; not shown 18.0
+integrations-ai-subtitle-translation-translation-strip-hearing-impaired-annotations	settings_ai_subtitles_strip_annotations	built again 10.6; not shown 17.0
+integrations-connect-with-trakt	tvos_settings_connect_with_trakt	reached 9.6; built again 10.3; reached 11.7
+playback-audio-video-processing-audio-processing-lossless-audio-bridge-earc-avr	tvos_settings_lossless_audio_bridge	built again 10.0; reached 11.0; reached 11.2
+playback-audio-video-processing-audio-processing-preserve-subwoofer-bass-in-stereo	tvos_settings_preserve_subwoofer_bass	built again 10.1; reached 11.0; reached 11.2
+playback-audio-video-processing-audio-processing-binaural-headphone-audio-experimental	tvos_settings_binaural_audio	built again 9.8; reached 10.8; reached 11.0
+playback-audio-video-processing-video-processing-full-dolby-vision-p7-fel-experimental	tvos_settings_prefer_dual_layer_dolby_vision	reached 9.8; built again 10.9; reached 12.4
+playback-audio-video-processing-video-processing-dolby-vision-fel-dynamic-curves	tvos_settings_folds_dolby_vision_fel	built again 9.9; reached 10.8; reached 11.0
+playback-audio-video-processing-video-processing-hdr10-tone-mapping-bt-2390	tvos_settings_hdr10_tone_mapping	built again 10.2; reached 11.0; reached 11.2
+playback-audio-video-processing-disk-cache-hybrid-disk-cache	tvos_settings_hybrid_disk_cache	built again 10.1; reached 11.2; reached 11.4
+playback-audio-video-processing-disk-cache-clear-video-cache	tvos_settings_clear_video_cache	reached 10.0; built again 11.0; reached 12.4
+playback-player-buttons-transport-controls-reset	action_reset;group=tvos_settings_player_transport_controls	built again 9.8; reached 10.9; reached 11.0
+playback-insight-sections-insight-sections-enable-insight	tvos_settings_enable_insight	built again 9.5; reached 10.0; reached 10.6
+subtitle-style-presets-presets-save-current-style-as-new-preset	subtitle_style_save_preset	reached 9.7; built again 10.1; reached 11.6
+subtitle-style-presets-presets-reset-all-styles-to-defaults	subtitle_style_reset_all_presets	built again 9.1; reached 9.6; reached 10.2
+advanced-reset-reset-settings	tvos_settings_reset_settings	reached 9.0; built again 9.5; reached 10.6
+about-sideload-updates-atvloadly-use-atvloadly	atvloadly_use	reached 9.3; built again 9.5; reached 10.8
+integrations-smb-add-server	smb_add_server	reached 9.2; built again 9.8; reached 11.2
+integrations-edit-server-connection-name	smb_display_name;group=smb_connection;page=;editor=smb_edit_server	reached 9.0; built again 9.3; reached 10.5
+integrations-edit-server-connection-host	smb_host;group=smb_connection;page=;editor=smb_edit_server	reached 9.0; built again 9.3; reached 10.7
+integrations-edit-server-connection-port	smb_port;group=smb_connection;page=;editor=smb_edit_server	reached 9.2; built again 9.7; reached 11.0
+integrations-edit-server-authentication-sign-in-method	smb_auth_mode;group=smb_authentication;page=;editor=smb_edit_server	reached 9.3; built again 9.6; reached 10.9
+integrations-edit-server-authentication-username	smb_username;group=smb_authentication;page=;editor=smb_edit_server	reached 9.1; built again 9.5; reached 10.8
+integrations-edit-server-authentication-password	smb_password;group=smb_authentication;page=;editor=smb_edit_server	reached 9.4; built again 10.0; reached 11.4
+integrations-edit-server-authentication-domain-optional	smb_domain	reached 9.0; built again 9.3; reached 10.4
+integrations-edit-server-scan-max-folder-depth	smb_max_depth	reached 9.0; built again 9.4; reached 10.7
+integrations-jellyfin-add-server	jellyfin_add_server	reached 8.9; built again 9.2; reached 10.5
+integrations-edit-server-connection-name-2	smb_display_name;group=smb_connection;page=;editor=jellyfin_edit_server	reached 9.0; built again 9.4; reached 10.7
+integrations-edit-server-connection-server-url	jellyfin_server_url	reached 9.3; built again 9.8; reached 11.1
+integrations-edit-server-authentication-sign-in-method-2	smb_auth_mode;group=smb_authentication;page=;editor=jellyfin_edit_server	reached 9.1; built again 9.8; reached 11.1
