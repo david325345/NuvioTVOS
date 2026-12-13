@@ -1,0 +1,16 @@
+appearance-sidebar-show-live-tv-row-on-home	iptv_show_home_row;group=settings_sidebar_tabs	reached 10.2; built again 10.7; reached 11.8
+layout-discovery-live-tv-show-live-tv-on-home	iptv_show_home_row;group=nav_live_tv	reached 9.4; built again 10.2; reached 11.2
+layout-discovery-details-page-show-poster	tvos_settings_details_poster	reached 9.2; built again 9.8; reached 10.9
+integrations-settings-assistant-guides-guides-in-search	settings_assistant_guides_in_search	reached 9.6; built again 10.4; reached 12.1
+playback-playback-behavior-show-current-time	player_show_current_time	reached 9.6; built again 10.5; reached 11.6
+playback-playback-behavior-show-parental-guide	player_show_parental_guide	reached 10.3; built again 11.1; reached 12.4
+playback-audio-subtitle-languages-preferred-secondary-audio	tvos_playback_preferred_secondary_audio	reached 9.1
+playback-audio-subtitle-languages-prioritize-audio-language-in-secondary-sources	tvos_playback_prioritize_secondary_audio_language	reached 9.2; built again 9.8; reached 10.9
+playback-audio-subtitle-languages-secondary-subtitle-position	tvos_settings_secondary_subtitle_position	reached 13.1; built again 14.2; reached 15.4
+playback-audio-video-processing-video-processing-profile-7-as-hdr10-base-layer	tvos_settings_profile7_hdr10_base_layer	reached 11.1; built again 12.1; reached 13.6
+playback-audio-video-processing-video-processing-dual-layer-route	tvos_settings_dual_layer_route	reached 9.6; built again 10.4; reached 11.7
+playback-audio-video-processing-video-processing-hardware-decode-on-software-path-experime	tvos_settings_sw_path_hw_decode	reached 9.6; built again 10.6; reached 12.0
+integrations-emby-add-server	jellyfin_add_server;group=emby_group_title	reached 9.4; built again 9.9; reached 11.4
+integrations-add-ons-add-ons-refresh-add-ons	tvos_settings_refresh_addons	built again 9.8; reached 10.4; reached 10.9
+integrations-tmdb-modules-details	settings_tmdb_module_details	built again 10.1; reached 10.8; reached 11.3
+integrations-tmdb-modules-trailers	settings_tmdb_module_trailers	built again 9.8; reached 10.5; reached 10.8
