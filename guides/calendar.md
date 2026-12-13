@@ -2,7 +2,7 @@
 
 Where: Calendar in the navigation (Settings › Appearance › Sidebar › [Calendar](setting:nav_calendar), on by default). A month view of the episodes, anime and movies that come out for the titles you follow, with exact air times. Home's [Today Row](setting:settings_calendar_today_row) (Settings › Layout & Discovery › Calendar) shows today's part of it on Home.
 
-The calendar needs TMDB: turn on TMDB and add your API key in Settings › Integrations › Metadata Providers › TMDB. Without it the calendar says so and offers **Settings**.
+The calendar needs TMDB: turn on [Enable TMDB](setting:settings_tmdb_enable) and add your [TMDB API Key](setting:settings_tmdb_api_key) in Settings › Integrations › Metadata Providers › TMDB. Without it the calendar says so and offers **Settings**.
 
 ## What's in it
 - **Series you watch, automatically**: a series you've watched or have in Continue Watching is followed by itself ("Automatically followed while watched or in progress"). Continue Watching follows your selected progress source (Nuvio Sync, Trakt, Simkl…).
@@ -44,7 +44,10 @@ Select titles and **Add**. A title without a TMDB or IMDb id can't be added ("No
 Settings › Layout & Discovery › Calendar › [Today Row](setting:settings_calendar_today_row): one card per title that comes out today (series, anime and movies), in airing order, with the broadcast time or "AIRING TODAY". Cinema releases are left out (you can't watch them at home). With spoilers hidden, episode names and pictures are left out too.
 
 ## Problems
-- **"The calendar uses TMDB"**: turn on TMDB and add your API key. **"TMDB rejected the API key"**: check the key in Settings › Integrations › Metadata Providers › TMDB.
+
+![Settings › Integrations › TMDB › TMDB Setup › TMDB API Key](images/integrations-tmdb-tmdb-setup-tmdb-api-key.jpg)
+
+- **"The calendar uses TMDB"**: turn on TMDB and add your API key. **"TMDB rejected the API key"**: check [TMDB API Key](setting:settings_tmdb_api_key) in Settings › Integrations › Metadata Providers › TMDB.
 - **"No followed titles air this month"**: nothing you follow comes out this month. Add titles with Add to calendar, or check the next month.
 - **"%d not shown"**: some followed titles couldn't be placed. Choose it to see **Not shown in the calendar** with the reason, such as **No TMDB match** (the title has no id TMDB knows).
 - **An episode is a day off**: turn on **Exact air times (TVmaze)**. A streaming drop without a broadcast time keeps TMDB's date.

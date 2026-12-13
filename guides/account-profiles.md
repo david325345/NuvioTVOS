@@ -42,6 +42,9 @@ After signing in to the same Nuvio account and choosing the same profile, these 
 ![Settings › Integrations › Plugins › Save to Nuvio Account](images/integrations-plugins-plugins-save-to-nuvio-account.jpg)
 
 - plugin settings (API keys, logins): Settings › Integrations › Plugins › [Save to Nuvio Account](setting:tvos_settings_plugins_sync);
+
+![Settings › Integrations › AIOStreams › Save to Nuvio Account](images/integrations-aiostreams-save-to-nuvio-account.jpg)
+
 - AIOStreams and its configuration: the AIOStreams window › [Save to Nuvio Account](setting:tvos_settings_aiostreams_save_account_title);
 
 ![Settings › Account › iCloud Settings Sync](images/account-profiles-account-icloud-settings-sync.jpg)

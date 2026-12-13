@@ -41,8 +41,17 @@ Below the buttons, in the order set in Layout & Discovery › Details Page:
 Which of these show depends on your integrations: TMDB (cast photos, collections, More Like This, production), MDBList (ratings), Trakt (comments), the anime sites (reviews, anime ratings).
 
 ## Problems
-- **Play always opens the source list**: Auto Select Stream is off (Settings › Playback › Smart Stream Selection).
+
+![Settings › Playback › Smart Stream Selection › Auto Select Stream](images/playback-smart-stream-selection-auto-select-stream.jpg)
+
+- **Play always opens the source list**: [Auto Select Stream](setting:tvos_settings_auto_select_stream) is off (Settings › Playback › Smart Stream Selection).
 - **Play plays a stream I don't want**: hold Select on Play to choose, or turn off Auto Select Stream.
-- **No cast photos, no Collections or More Like This**: turn on TMDB and add your API key, and its modules (Settings › Integrations › Metadata Providers › TMDB).
-- **No ratings**: add an MDBList API key (Settings › Integrations › Metadata Providers › MDBList Ratings & Badges).
+
+![Settings › Integrations › TMDB › TMDB Setup › Enable TMDB](images/integrations-tmdb-tmdb-setup-enable-tmdb.jpg)
+
+- **No cast photos, no Collections or More Like This**: turn on [Enable TMDB](setting:settings_tmdb_enable), add your [TMDB API Key](setting:settings_tmdb_api_key) and turn on its modules (Settings › Integrations › Metadata Providers › TMDB).
+
+![Settings › Integrations › MDBList Ratings & Badges (API Key) › MDBList Setup › MDBList API Key](images/integrations-mdblist-ratings-badges-api-key-mdblist-setup-mdblist-api-key.jpg)
+
+- **No ratings**: add an [MDBList API Key](setting:settings_mdblist_api_key) (Settings › Integrations › Metadata Providers › MDBList Ratings & Badges).
 - **No comments**: connect Trakt.

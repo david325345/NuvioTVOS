@@ -31,7 +31,10 @@ With [Enable InSight](setting:tvos_settings_enable_insight) on (Settings › Pla
 - **Watch Party**: the room, when you're in one.
 
 ## Picture in Picture
-With the **Picture in Picture** button on (Settings › Playback › Player Buttons), the video keeps playing in a small window while you browse.
+
+![Settings › Playback › Player Buttons](images/playback-player-buttons.jpg)
+
+With the **Picture in Picture** button on (Settings › Playback › [Player Buttons](setting:tvos_playback_player_buttons)), the video keeps playing in a small window while you browse.
 
 ## When it ends
 

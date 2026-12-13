@@ -44,7 +44,7 @@ There's no media server to ask, so Nuvio reads the file names and looks each tit
 Titles are matched by the IMDb and TMDB ids Jellyfin's own metadata gives them, so they join the same titles from your add-ons. Files play directly from the server (no conversion), so the Apple TV's player must handle the file itself, which it does for nearly everything.
 
 ## Emby
-The same as Jellyfin, in its own **Emby** group: **Add Server**, the server's URL, and your Emby username and password or an API key. Emby titles show on Home and in the stream list as Emby.
+The same as Jellyfin, in its own **Emby** group: [Add Server](setting:jellyfin_add_server;group=emby_group_title), the server's URL, and your Emby username and password or an API key. Emby titles show on Home and in the stream list as Emby.
 
 Jellyfin and Emby are read-only: Nuvio plays their files, but doesn't send your progress or watched state back to the server. Your progress is kept by Nuvio (and your trackers) as for any other stream.
 
