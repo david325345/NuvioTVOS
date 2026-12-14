@@ -438,13 +438,18 @@ final class PlaybackDiagnosticsSnapshotStore: @unchecked Sendable {
     ) -> PlaybackDiagnosticsExportReport {
         let (session, storedErrors) = lock.withLock { (latestSession, recordedHTTPErrors) }
         let entries = logStore.snapshot()
-        let logLines = entries.suffix(Self.maximumExportedLogs).map {
+        let playbackLines = entries.suffix(Self.maximumExportedLogs).map {
             PlaybackDiagnosticsExportReport.LogLine(
                 timestamp: $0.timestamp,
                 source: $0.source,
                 message: PlaybackDiagnosticLogStore.sanitize($0.message)
             )
         }
+        // Test builds: the ASS subtitles' own timing notes, whatever the engine logged since.
+        let subtitleLines = SubtitleTimingLog.entries().map {
+            PlaybackDiagnosticsExportReport.LogLine(timestamp: $0.timestamp, source: "Subtitles", message: $0.message)
+        }
+        let logLines = (playbackLines + subtitleLines).sorted { $0.timestamp < $1.timestamp }
         let errors: [PlaybackDiagnosticHTTPError]
         if !storedErrors.isEmpty {
             errors = storedErrors

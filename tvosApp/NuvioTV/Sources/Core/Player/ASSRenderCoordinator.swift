@@ -62,6 +62,23 @@ final class ASSRenderCoordinator {
     private var installedFonts: [FontAttachment] = []
     private var rendererFontsDirectory: URL?
     private var dialogueFontScale: Double?
+    /// A renderer with newly arrived fonts, made while the one on screen keeps drawing.
+    /// AetherEngine reads an MKV's fonts after the first frame, so they come while subtitles
+    /// already show; swapping renderers at once blanked the line on screen. The new one takes
+    /// over once it has drawn a frame, between two lines (`swapPreparedRendererIfDue`).
+    private var preparedRenderer: AssSubtitlesRenderer?
+    private var preparedReadyAt: CFTimeInterval?
+    /// The longest wait for a gap between lines before the prepared renderer takes over anyway.
+    static let swapGapWait: CFTimeInterval = 8
+    private var lastCanvas: (size: CGSize, scale: CGFloat)?
+    /// The last skip (a jump of the clock). For a moment after it, a frame asked for a time on
+    /// the skip's other side (the picture not there yet) draws the skip's target instead.
+    private var lastJump: (from: Double, to: Double, at: CFTimeInterval)?
+    static let jumpSettleSeconds: CFTimeInterval = 1.5
+    // Test builds: notes for SubtitleTimingLog.
+    private var notedJumpGuard = false
+    private var reloadsSinceJump = 0
+    private var rendererMadeAt: CFTimeInterval?
 
     private struct OfferKey: Hashable {
         let id: Int
@@ -79,7 +96,8 @@ final class ASSRenderCoordinator {
         requestRender(at: target)
     }
 
-    func canvasDidChange(for changedRenderer: AssSubtitlesRenderer) {
+    func canvasDidChange(for changedRenderer: AssSubtitlesRenderer, size: CGSize, scale: CGFloat) {
+        lastCanvas = (size, scale)
         guard let renderer, renderer === changedRenderer else { return }
         let revision: Int
         if let inFlight = reloadInFlightRevision {
@@ -111,6 +129,9 @@ final class ASSRenderCoordinator {
         let fontsDirectory = Self.fontsDirectory(itemID: itemID)
         rendererFontsDirectory = fontsDirectory
         self.dialogueFontScale = dialogueFontScale
+        if channel == .primary {
+            SubtitleTimingLog.begin("ASS subtitles on: \(player.fontAttachments.count) MKV fonts known, attachments \(player.attachmentReadState)")
+        }
         builder = ASSScriptBuilder(header: header)
         installedFontKeys.removeAll(keepingCapacity: false)
 
@@ -135,6 +156,7 @@ final class ASSRenderCoordinator {
             .sink { [weak self] sourceTime in
                 guard let self else { return }
                 if abs(sourceTime - self.lastSourceTime) > 1.0 {
+                    self.noteJump(from: self.lastSourceTime, to: sourceTime)
                     // Seek or discontinuity: clear throttling so upcoming cues load immediately
                     self.lastReloadAt = .distantPast
                     self.dropStalePendingRender(at: sourceTime - self.subtitleDelaySeconds)
@@ -142,6 +164,7 @@ final class ASSRenderCoordinator {
                 self.lastSourceTime = sourceTime
                 self.lastSourceTimeWallClock = CACurrentMediaTime()
                 self.flushIfDue()
+                self.swapPreparedRendererIfDue()
                 // When paused or seeking, CADisplayLink is inactive, so clock ticks update the frame
                 if self.player.state != .playing {
                     self.requestRender(at: sourceTime - self.subtitleDelaySeconds)
@@ -189,6 +212,10 @@ final class ASSRenderCoordinator {
         installedFonts.removeAll(keepingCapacity: false)
         rendererFontsDirectory = nil
         dialogueFontScale = nil
+        preparedRenderer = nil
+        preparedReadyAt = nil
+        lastJump = nil
+        rendererMadeAt = nil
         resetSnapshotCache()
     }
 
@@ -197,7 +224,7 @@ final class ASSRenderCoordinator {
         dialogueFontScale = scale
         guard renderer != nil,
               let rendererFontsDirectory else { return }
-        installRenderer(at: rendererFontsDirectory, fonts: installedFonts)
+        placeRenderer(at: rendererFontsDirectory, fonts: installedFonts, generation: generation)
     }
 
     private func applyFontAttachments(_ fonts: [FontAttachment], in directory: URL, generation currentGeneration: Int) {
@@ -205,34 +232,43 @@ final class ASSRenderCoordinator {
         if renderer != nil && keys == installedFontKeys { return }
         installedFontKeys = keys
 
-        if Self.allFontsPresent(fonts, in: directory) {
-            installRenderer(at: directory, fonts: fonts)
+        let present = Self.allFontsPresent(fonts, in: directory)
+        if !fonts.isEmpty {
+            let megabytes = Double(fonts.reduce(0) { $0 + $1.data.count }) / 1_048_576
+            note(String(format: "MKV fonts: %ld, %.1f MB", fonts.count, megabytes)
+                 + (present ? " (kept from before)" : " (written now)"))
+        }
+        if present {
+            placeRenderer(at: directory, fonts: fonts, generation: currentGeneration)
             Self.registerFontsAsync(fonts: fonts, in: directory)
         } else {
             Task.detached(priority: .userInitiated) { [weak self] in
                 Self.write(fonts, to: directory)
                 Self.registerFontsAsync(fonts: fonts, in: directory)
-                await self?.installRendererIfCurrent(currentGeneration, at: directory, fonts: fonts)
+                await self?.placeRendererIfCurrent(currentGeneration, at: directory, fonts: fonts)
             }
         }
     }
 
-    private func installRenderer(at directory: URL, fonts: [FontAttachment]) {
-        if renderer != nil {
-            scheduledReload?.cancel()
-            scheduledReload = nil
-            scheduledReloadDeadline = nil
-            reloadInFlightRevision = nil
-            requiredReloadPasses = 0
-            isRendering = false
-            pendingRender = nil
-            resetSnapshotCache()
-            if !offered.isEmpty {
-                hasLoadedInitialTrack = false
-                pendingReload = true
-            }
+    /// The first renderer goes on screen at once. One made later, for fonts that arrived while
+    /// subtitles show, is prepared off screen and swapped in between two lines.
+    private func placeRenderer(at directory: URL, fonts: [FontAttachment], generation currentGeneration: Int) {
+        installedFonts = fonts
+        let made = makeRenderer(at: directory, fonts: fonts)
+        if renderer == nil {
+            install(made)
+        } else {
+            prepare(made, generation: currentGeneration)
         }
-        let renderer = AssSubtitlesRenderer(
+    }
+
+    private func placeRendererIfCurrent(_ generation: Int, at directory: URL, fonts: [FontAttachment]) {
+        guard self.generation == generation else { return }
+        placeRenderer(at: directory, fonts: fonts, generation: generation)
+    }
+
+    private func makeRenderer(at directory: URL, fonts: [FontAttachment]) -> AssSubtitlesRenderer {
+        AssSubtitlesRenderer(
             fontConfig: FontConfig(fontsPath: directory, fontProvider: .coreText),
             librarySetup: { library in
                 ass_set_fonts_dir(library, directory.path)
@@ -250,8 +286,57 @@ final class ASSRenderCoordinator {
             },
             rendererSetup: Self.rendererSetup(dialogueFontScale: dialogueFontScale)
         )
+    }
+
+    /// Loads the subtitles into `prepared` and draws one frame with it, off screen: the fonts and
+    /// libass set themselves up there (the slow part, slowest on the first item after launch).
+    private func prepare(_ prepared: AssSubtitlesRenderer, generation currentGeneration: Int) {
+        preparedRenderer = prepared
+        preparedReadyAt = nil
+        if let lastCanvas { prepared.setCanvasSize(lastCanvas.size, scale: lastCanvas.scale) }
+        if let builder { prepared.loadTrack(content: builder.script()) }
+        let started = CACurrentMediaTime()
+        prepared.loadFrame(offset: currentPlaybackTime() - subtitleDelaySeconds) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.generation == currentGeneration, self.preparedRenderer === prepared else { return }
+                self.preparedReadyAt = CACurrentMediaTime()
+                self.note("renderer with the new fonts ready in \(Int((CACurrentMediaTime() - started) * 1000)) ms")
+                self.swapPreparedRendererIfDue()
+            }
+        }
+    }
+
+    /// The prepared renderer takes over when no line is on screen, or after `swapGapWait`.
+    private func swapPreparedRendererIfDue() {
+        guard let prepared = preparedRenderer, let readyAt = preparedReadyAt else { return }
+        let time = currentPlaybackTime() - subtitleDelaySeconds
+        let inGap = Self.dialogueIdentityState(in: loadedDialogueTimeline, at: time).identity.isEmpty
+        let waited = CACurrentMediaTime() - readyAt
+        guard inGap || waited >= Self.swapGapWait else { return }
+        note(inGap ? "renderer with the new fonts took over between lines"
+                   : "renderer with the new fonts took over after \(Int(waited)) s without a gap")
+        install(prepared)
+    }
+
+    private func install(_ renderer: AssSubtitlesRenderer) {
+        preparedRenderer = nil
+        preparedReadyAt = nil
+        rendererMadeAt = CACurrentMediaTime()
+        if self.renderer != nil {
+            scheduledReload?.cancel()
+            scheduledReload = nil
+            scheduledReloadDeadline = nil
+            reloadInFlightRevision = nil
+            requiredReloadPasses = 0
+            isRendering = false
+            pendingRender = nil
+            resetSnapshotCache()
+            if !offered.isEmpty {
+                hasLoadedInitialTrack = false
+                pendingReload = true
+            }
+        }
         self.renderer = renderer
-        installedFonts = fonts
         onRendererChanged?(renderer)
         let initialTime = currentPlaybackTime() - subtitleDelaySeconds
         requestRender(at: initialTime)
@@ -259,11 +344,6 @@ final class ASSRenderCoordinator {
             startDisplayLink()
         }
         flushIfDue()
-    }
-
-    private func installRendererIfCurrent(_ generation: Int, at directory: URL, fonts: [FontAttachment]) {
-        guard self.generation == generation else { return }
-        installRenderer(at: directory, fonts: fonts)
     }
 
     private func startDisplayLink() {
@@ -281,6 +361,7 @@ final class ASSRenderCoordinator {
     @objc private func handleDisplayLink(_ link: CADisplayLink) {
         guard player.state == .playing else { return }
         flushIfDue()
+        swapPreparedRendererIfDue()
         let targetTime = currentPlaybackTime(targetTimestamp: link.targetTimestamp)
         requestRender(at: targetTime - subtitleDelaySeconds)
     }
@@ -331,11 +412,12 @@ final class ASSRenderCoordinator {
     /// Intermediate frames during heavy rendering are collapsed into `pendingRender`,
     /// completely preventing work queue backlog (which otherwise causes 200-500ms lag).
     private func requestRender(
-        at offset: TimeInterval,
+        at requestedOffset: TimeInterval,
         reloadRevision: Int? = nil,
         isRequiredReloadRender: Bool = false
     ) {
         guard let renderer else { return }
+        let offset = settledOffset(requestedOffset)
         if isRendering {
             if let pendingRender {
                 self.pendingRender = (
@@ -380,6 +462,10 @@ final class ASSRenderCoordinator {
                 rendererID: captureRendererID)
             DispatchQueue.main.async {
                 guard let self, self.generation == captureGeneration else { return }
+                if let made = self.rendererMadeAt, self.renderer.map({ ObjectIdentifier($0) }) == captureRendererID {
+                    self.rendererMadeAt = nil
+                    self.note("first frame \(Int((CACurrentMediaTime() - made) * 1000)) ms after its renderer was made")
+                }
                 if isRequiredReloadRender, let reloadRevision,
                    self.reloadInFlightRevision == reloadRevision {
                     self.requiredReloadPasses = max(0, self.requiredReloadPasses - 1)
@@ -579,6 +665,7 @@ final class ASSRenderCoordinator {
 
     private func beginReload(renderer: AssSubtitlesRenderer, content: String) {
         scheduledReloadDeadline = nil
+        reloadsSinceJump += 1
         reloadRevision &+= 1
         let revision = reloadRevision
         reloadInFlightRevision = revision
@@ -599,6 +686,40 @@ final class ASSRenderCoordinator {
             )
             ass_set_font_scale(renderer, dialogueFontScale)
         }
+    }
+
+    /// A frame for a time on the other side of the last skip, while the picture settles there,
+    /// draws the engine's clock instead (it follows the frame on screen): the time read from
+    /// AVPlayer can still be the old position.
+    private func settledOffset(_ offset: TimeInterval) -> TimeInterval {
+        guard let jump = lastJump, CACurrentMediaTime() - jump.at < Self.jumpSettleSeconds else { return offset }
+        let elapsed = CACurrentMediaTime() - lastSourceTimeWallClock
+        let running = player.state == .playing && elapsed >= 0 && elapsed < 0.5 ? elapsed : 0
+        let clock = lastSourceTime + running - subtitleDelaySeconds
+        let forward = jump.to > jump.from
+        guard forward ? offset < clock - 0.5 : offset > clock + 0.5 else { return offset }
+        if !notedJumpGuard {
+            notedJumpGuard = true
+            note(String(format: "a frame for %.1f s after the skip to %.1f s drew the clock's %.1f s", offset, jump.to, clock))
+        }
+        return clock
+    }
+
+    private func noteJump(from: Double, to: Double) {
+        let at = CACurrentMediaTime()
+        lastJump = (from, to, at)
+        notedJumpGuard = false
+        reloadsSinceJump = 0
+        note(String(format: "skip %.1f to %.1f s", from, to))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.lastJump?.at == at else { return }
+            self.note("3 s after the skip: \(self.reloadsSinceJump) subtitle reloads")
+        }
+    }
+
+    /// Test builds: a note in SubtitleTimingLog (the secondary subtitles' marked so).
+    private func note(_ message: String) {
+        SubtitleTimingLog.note(channel == .primary ? message : "secondary: " + message)
     }
 
     private static func fontsDirectory(itemID: String) -> URL {

@@ -75,8 +75,8 @@ final class AetherSubtitleOverlayState: ObservableObject {
     @Published private(set) var isSecondaryASSActive = false
     let assReloadSignal = PassthroughSubject<ASSRenderCoordinator.ReloadEvent, Never>()
     let secondaryASSReloadSignal = PassthroughSubject<ASSRenderCoordinator.ReloadEvent, Never>()
-    var onASSCanvasSizeChanged: ((AssSubtitlesRenderer) -> Void)?
-    var onSecondaryASSCanvasSizeChanged: ((AssSubtitlesRenderer) -> Void)?
+    var onASSCanvasSizeChanged: ((AssSubtitlesRenderer, CGSize, CGFloat) -> Void)?
+    var onSecondaryASSCanvasSizeChanged: ((AssSubtitlesRenderer, CGSize, CGFloat) -> Void)?
 
     /// Whether each channel's cues shift by `subtitleDelaySeconds`.
     /// On-device generated captions are already aligned to decoded audio and ignore manual offset.
@@ -4624,11 +4624,11 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
         }
         self.engine = resolvedEngine
         super.init(nibName: nil, bundle: nil)
-        subtitleOverlayState.onASSCanvasSizeChanged = { [weak self] renderer in
-            self?.assCoordinator.canvasDidChange(for: renderer)
+        subtitleOverlayState.onASSCanvasSizeChanged = { [weak self] renderer, size, scale in
+            self?.assCoordinator.canvasDidChange(for: renderer, size: size, scale: scale)
         }
-        subtitleOverlayState.onSecondaryASSCanvasSizeChanged = { [weak self] renderer in
-            self?.secondaryASSCoordinator.canvasDidChange(for: renderer)
+        subtitleOverlayState.onSecondaryASSCanvasSizeChanged = { [weak self] renderer, size, scale in
+            self?.secondaryASSCoordinator.canvasDidChange(for: renderer, size: size, scale: scale)
         }
         assCoordinator.onRendererChanged = { [weak self] renderer in
             guard let self else { return }

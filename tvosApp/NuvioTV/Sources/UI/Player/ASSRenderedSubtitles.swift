@@ -1,4 +1,5 @@
 import Combine
+import QuartzCore
 import SwiftAssRenderer
 import SwiftUI
 
@@ -6,7 +7,7 @@ import SwiftUI
 struct ASSRenderedSubtitles: UIViewRepresentable {
     let renderer: AssSubtitlesRenderer
     let reloadSignal: PassthroughSubject<ASSRenderCoordinator.ReloadEvent, Never>
-    let onCanvasSizeChanged: ((AssSubtitlesRenderer) -> Void)?
+    let onCanvasSizeChanged: ((AssSubtitlesRenderer, CGSize, CGFloat) -> Void)?
 
     func makeUIView(context: Context) -> ASSFrameHostView {
         ASSFrameHostView(
@@ -24,7 +25,7 @@ struct ASSRenderedSubtitles: UIViewRepresentable {
 @MainActor
 final class ASSFrameHostView: UIView {
     private let renderer: AssSubtitlesRenderer
-    private let onCanvasSizeChanged: ((AssSubtitlesRenderer) -> Void)?
+    private let onCanvasSizeChanged: ((AssSubtitlesRenderer, CGSize, CGFloat) -> Void)?
     private let imageView = UIImageView()
     private var displayScale: CGFloat {
         let scale = window?.screen.scale ?? traitCollection.displayScale
@@ -40,11 +41,13 @@ final class ASSFrameHostView: UIView {
     private var displayedRendererGeneration: Int?
     private var previousCanvasSize = CGSize.zero
     private var previousDisplayScale: CGFloat = 0
+    /// Test builds: the line last hidden before its end, to note when it comes back (a blink).
+    private var earlyHidden: (identity: [String], at: CFTimeInterval)?
 
     init(
         renderer: AssSubtitlesRenderer,
         reloadSignal: PassthroughSubject<ASSRenderCoordinator.ReloadEvent, Never>,
-        onCanvasSizeChanged: ((AssSubtitlesRenderer) -> Void)?
+        onCanvasSizeChanged: ((AssSubtitlesRenderer, CGSize, CGFloat) -> Void)?
     ) {
         self.renderer = renderer
         self.onCanvasSizeChanged = onCanvasSizeChanged
@@ -94,14 +97,14 @@ final class ASSFrameHostView: UIView {
         if canvasChanged {
             previousCanvasSize = bounds.size
             previousDisplayScale = scale
-            onCanvasSizeChanged?(renderer)
+            onCanvasSizeChanged?(renderer, bounds.size, scale)
         }
     }
 
     private func acceptFrame(_ snapshot: ASSRenderSnapshot) {
         guard snapshot.rendererID == ObjectIdentifier(renderer) else { return }
         guard let image = snapshot.image else {
-            hide()
+            hide(at: snapshot.offset, reason: "no frame")
             return
         }
         display(image, dialogueIdentity: snapshot.dialogueIdentity,
@@ -123,7 +126,7 @@ final class ASSFrameHostView: UIView {
               !snapshot.dialogueIdentity.isEmpty,
               displayedDialogueIdentity == snapshot.dialogueIdentity,
               displayedRendererGeneration == snapshot.rendererGeneration else {
-            hide()
+            hide(at: snapshot.offset, reason: "reload")
             return
         }
     }
@@ -142,12 +145,27 @@ final class ASSFrameHostView: UIView {
             displayedImageRect = image.imageRect
             displayedImageScale = scale
         }
+        if let hidden = earlyHidden, hidden.identity == dialogueIdentity {
+            earlyHidden = nil
+            SubtitleTimingLog.note("the same line shown again after \(Int((CACurrentMediaTime() - hidden.at) * 1000)) ms")
+        }
         displayedDialogueIdentity = dialogueIdentity
         displayedRendererGeneration = rendererGeneration
         imageView.isHidden = false
     }
 
-    private func hide() {
+    private func hide(at offset: TimeInterval, reason: String) {
+        // Test builds: a line hidden before its end ("start|end|text" identities) is noted.
+        if let identity = displayedDialogueIdentity, !identity.isEmpty {
+            let ends = identity.compactMap { entry -> Double? in
+                let parts = entry.split(separator: "|", maxSplits: 2)
+                return parts.count > 1 ? Double(String(parts[1])) : nil
+            }
+            if let end = ends.max(), offset + 0.25 < end {
+                earlyHidden = (identity, CACurrentMediaTime())
+                SubtitleTimingLog.note(String(format: "line until %.2f s hidden at %.2f s (", end, offset) + reason + ")")
+            }
+        }
         imageView.image = nil
         imageView.isHidden = true
         displayedImage = nil
