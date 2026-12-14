@@ -40,8 +40,8 @@ struct SettingsGuideBlock: Identifiable, Hashable, Sendable {
         case step(number: Int)
         case tableRow(isHeader: Bool)
         case code
-        /// A picture, `![caption](images/name.jpg)` on a line of its own: its path next to
-        /// the guides (downloaded when the chapter shows it); the caption is the text.
+        /// A picture, `![caption](images/name.jpg)` on a line of its own: its path in the
+        /// pictures' folder (downloaded when the chapter shows it); the caption is the text.
         case image(path: String)
     }
 
@@ -478,8 +478,11 @@ final class SettingsGuideLibrary: ObservableObject {
     @Published private(set) var guides: [SettingsGuide] = []
     @Published private(set) var version = 0
 
-    /// Where the guides are downloaded from (test builds point at their own branch).
-    static var source = URL(string: "https://raw.githubusercontent.com/david325345/NuvioTVOS/assistant-guides/guides/")!
+    /// Where the guides are downloaded from.
+    static var source = SettingsGuideDownloader.defaultSource
+    /// Where their pictures are (`images/name.jpg` in a guide): with the guides' web page,
+    /// so they aren't in the app.
+    static var pictureSource = URL(string: "https://raw.githubusercontent.com/bobsupra/NuvioTVOS/main/docs/settings-guides/")!
     static let checkInterval: TimeInterval = 600
 
     private var loading: Task<Void, Never>?
@@ -533,8 +536,9 @@ final class SettingsGuideLibrary: ObservableObject {
 
 // MARK: - Pictures
 
-/// The guides' pictures: downloaded when a chapter shows one, next to the guides they're in,
-/// and kept in Caches for that version of the guides (a new version can change a picture).
+/// The guides' pictures: downloaded when a chapter shows one, from
+/// `SettingsGuideLibrary.pictureSource`, and kept in Caches for that version of the guides
+/// (a new version can change a picture).
 actor SettingsGuidePictures {
     static let shared = SettingsGuidePictures()
 
@@ -553,7 +557,7 @@ actor SettingsGuidePictures {
         self.folder = folder
     }
 
-    /// A picture's file: kept, else downloaded from `source`, the guides' folder.
+    /// A picture's file: kept, else downloaded from `source`, the pictures' folder.
     func data(for path: String, source: URL, version: Int) async -> Data? {
         let key = "\(version)/\(path)"
         if let data = kept[key] { return data }
@@ -583,7 +587,7 @@ actor SettingsGuidePictures {
         return data
     }
 
-    /// Where a picture is: a path next to the guides (`images/name.jpg`), or a full https address.
+    /// Where a picture is: a path in the pictures' folder (`images/name.jpg`), or a full https address.
     nonisolated static func url(for path: String, source: URL) -> URL? {
         if path.lowercased().hasPrefix("https://") { return URL(string: path) }
         guard !path.contains(".."), !path.contains(":"), !path.hasPrefix("/") else { return nil }

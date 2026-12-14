@@ -55,8 +55,8 @@ struct SettingsAssistantGuideIndex: Decodable, Sendable {
 actor SettingsAssistantGuideStore {
     static let shared = SettingsAssistantGuideStore()
 
-    /// The guides' branch in the repository, as raw files.
-    static let baseURL = URL(string: "https://raw.githubusercontent.com/david325345/NuvioTVOS/assistant-guides/guides/")!
+    /// The guides in the repository, as raw files (the folder the app has a copy of).
+    static let baseURL = SettingsGuideDownloader.defaultSource
 
     struct Cache: Codable, Sendable {
         /// When the guides were last found current (downloaded, or unchanged).

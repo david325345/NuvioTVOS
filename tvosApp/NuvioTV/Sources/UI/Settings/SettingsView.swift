@@ -3926,7 +3926,7 @@ private struct SettingsGuidePicture: View {
     private func load() async {
         guard image == nil else { return }
         let library = SettingsGuideLibrary.shared
-        let data = await SettingsGuidePictures.shared.data(for: path, source: SettingsGuideLibrary.source, version: library.version)
+        let data = await SettingsGuidePictures.shared.data(for: path, source: SettingsGuideLibrary.pictureSource, version: library.version)
         if let data, let picture = UIImage(data: data) {
             image = picture
         } else {
