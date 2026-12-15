@@ -3,18 +3,19 @@ import Combine
 import CoreText
 import QuartzCore
 import AetherEngine
-import SwiftAssRenderer
-import SwiftLibass
 
-/// Bridges AetherEngine's raw ASS events to SwiftAssRenderer.
+/// Bridges AetherEngine's raw ASS events to libass (`LibassSubtitleRenderer`).
 ///
 /// AetherEngine supplies the per-track ASS header (`TrackInfo.assHeader`, or
 /// `sidecarASSHeader` for an external subtitle) and emits event lines when
 /// `LoadOptions.preserveASSMarkup` is enabled.  The coordinator keeps the
 /// renderer lifecycle on the main actor while writing embedded fonts off-main.
+///
+/// A renderer gets the whole script once; lines that arrive later are added to its track
+/// (`appendNewEvents`), so the line on screen is never reloaded away.
 struct ASSRenderSnapshot {
     let offset: TimeInterval
-    let image: ProcessedImage?
+    let image: ASSFrameImage?
     let dialogueIdentity: [String]
     let rendererGeneration: Int
     let rendererID: ObjectIdentifier
@@ -28,9 +29,9 @@ final class ASSRenderCoordinator {
         case finished(ASSRenderSnapshot)
     }
 
-    private(set) var renderer: AssSubtitlesRenderer?
+    private(set) var renderer: LibassSubtitleRenderer?
     let reloadSignal = PassthroughSubject<ReloadEvent, Never>()
-    var onRendererChanged: ((AssSubtitlesRenderer?) -> Void)?
+    var onRendererChanged: ((LibassSubtitleRenderer?) -> Void)?
 
     private let player: AetherEngine
     private let channel: SubtitleChannel
@@ -38,18 +39,18 @@ final class ASSRenderCoordinator {
     private var cancellables = Set<AnyCancellable>()
     private var generation = 0
     private var offered = Set<OfferKey>()
+    /// New cues are waiting to reach the renderer.
     private var pendingReload = false
-    private var earliestPendingStart = Double.infinity
+    /// The renderer on screen has had its whole script; later cues are appended.
+    private var hasLoadedInitialTrack = false
+    /// The events (`start|end|line`) the renderer on screen has.
+    private var loadedEventKeys = Set<String>()
     private var lastSourceTime = 0.0
     private var lastSourceTimeWallClock = CACurrentMediaTime()
-    private var lastReloadAt = Date.distantPast
-    private var hasLoadedInitialTrack = false
     private var subtitleDelaySeconds = 0.0
     private var displayLink: CADisplayLink?
     private var isRendering = false
     private var pendingRender: (offset: TimeInterval, reloadRevision: Int?, isRequiredReloadRender: Bool)?
-    private var scheduledReload: DispatchWorkItem?
-    private var scheduledReloadDeadline: Date?
     private var reloadRevision = 0
     private var reloadInFlightRevision: Int?
     private var requiredReloadPasses = 0
@@ -59,11 +60,12 @@ final class ASSRenderCoordinator {
     private var lastSnapshotRendererID: ObjectIdentifier?
     private var loadedDialogueTimeline: [(start: Double, end: Double, identity: String)] = []
     private var installedFontKeys = Set<String>()
+    private var dialogueFontScale: Double?
     /// A renderer with newly arrived fonts, made while the one on screen keeps drawing.
     /// AetherEngine reads an MKV's fonts after the first frame, so they come while subtitles
     /// already show; swapping renderers at once blanked the line on screen. The new one takes
     /// over once it has drawn a frame, between two lines (`swapPreparedRendererIfDue`).
-    private var preparedRenderer: AssSubtitlesRenderer?
+    private var preparedRenderer: LibassSubtitleRenderer?
     private var preparedReadyAt: CFTimeInterval?
     /// The longest wait for a gap between lines before the prepared renderer takes over anyway.
     static let swapGapWait: CFTimeInterval = 8
@@ -75,6 +77,7 @@ final class ASSRenderCoordinator {
     // Test builds: notes for SubtitleTimingLog.
     private var notedJumpGuard = false
     private var reloadsSinceJump = 0
+    private var addedLinesSinceJump = 0
     private var rendererMadeAt: CFTimeInterval?
 
     private struct OfferKey: Hashable {
@@ -93,7 +96,7 @@ final class ASSRenderCoordinator {
         requestRender(at: target)
     }
 
-    func canvasDidChange(for changedRenderer: AssSubtitlesRenderer, size: CGSize, scale: CGFloat) {
+    func canvasDidChange(for changedRenderer: LibassSubtitleRenderer, size: CGSize, scale: CGFloat) {
         lastCanvas = (size, scale)
         guard let renderer, renderer === changedRenderer else { return }
         let revision: Int
@@ -117,15 +120,16 @@ final class ASSRenderCoordinator {
 
     /// Pass `TrackInfo.assHeader` for an embedded track or `sidecarASSHeader`
     /// for a sidecar track. A missing header leaves the text overlay path active.
-    func activate(header: String?, itemID: String) {
+    func activate(header: String?, itemID: String, dialogueFontScale: Double? = nil) {
         deactivate()
         guard let header, !header.isEmpty else { return }
 
         generation += 1
         let currentGeneration = generation
         let fontsDirectory = Self.fontsDirectory(itemID: itemID)
+        self.dialogueFontScale = dialogueFontScale
         if channel == .primary {
-            SubtitleTimingLog.begin("ASS subtitles on: \(player.fontAttachments.count) MKV fonts known, attachments \(player.attachmentReadState)")
+            SubtitleTimingLog.begin("ASS subtitles on (libass): \(player.fontAttachments.count) MKV fonts known, attachments \(player.attachmentReadState)")
         }
         builder = ASSScriptBuilder(header: header)
         installedFontKeys.removeAll(keepingCapacity: false)
@@ -152,8 +156,6 @@ final class ASSRenderCoordinator {
                 guard let self else { return }
                 if abs(sourceTime - self.lastSourceTime) > 1.0 {
                     self.noteJump(from: self.lastSourceTime, to: sourceTime)
-                    // Seek or discontinuity: clear throttling so upcoming cues load immediately
-                    self.lastReloadAt = .distantPast
                     self.dropStalePendingRender(at: sourceTime - self.subtitleDelaySeconds)
                 }
                 self.lastSourceTime = sourceTime
@@ -184,9 +186,6 @@ final class ASSRenderCoordinator {
 
     func deactivate() {
         stopDisplayLink()
-        scheduledReload?.cancel()
-        scheduledReload = nil
-        scheduledReloadDeadline = nil
         generation += 1
         cancellables.removeAll()
         renderer = nil
@@ -195,8 +194,7 @@ final class ASSRenderCoordinator {
         offered.removeAll(keepingCapacity: false)
         pendingReload = false
         hasLoadedInitialTrack = false
-        earliestPendingStart = .infinity
-        lastReloadAt = .distantPast
+        loadedEventKeys.removeAll(keepingCapacity: false)
         isRendering = false
         pendingRender = nil
         reloadRevision &+= 1
@@ -204,11 +202,21 @@ final class ASSRenderCoordinator {
         requiredReloadPasses = 0
         loadedDialogueTimeline.removeAll(keepingCapacity: false)
         installedFontKeys.removeAll(keepingCapacity: false)
+        dialogueFontScale = nil
         preparedRenderer = nil
         preparedReadyAt = nil
         lastJump = nil
         rendererMadeAt = nil
         resetSnapshotCache()
+    }
+
+    /// Applied to the renderers in place; the next frame is drawn with it.
+    func setDialogueFontScale(_ scale: Double?) {
+        guard dialogueFontScale != scale else { return }
+        dialogueFontScale = scale
+        renderer?.setDialogueFontScale(scale)
+        preparedRenderer?.setDialogueFontScale(scale)
+        requestRender(at: currentPlaybackTime() - subtitleDelaySeconds)
     }
 
     private func applyFontAttachments(_ fonts: [FontAttachment], in directory: URL, generation currentGeneration: Int) {
@@ -250,29 +258,13 @@ final class ASSRenderCoordinator {
         placeRenderer(at: directory, fonts: fonts, generation: generation)
     }
 
-    private func makeRenderer(at directory: URL, fonts: [FontAttachment]) -> AssSubtitlesRenderer {
-        AssSubtitlesRenderer(
-            fontConfig: FontConfig(fontsPath: directory, fontProvider: .coreText),
-            librarySetup: { library in
-                ass_set_fonts_dir(library, directory.path)
-                for font in fonts {
-                    font.data.withUnsafeBytes { raw in
-                        guard let base = raw.baseAddress else { return }
-                        ass_add_font(
-                            library,
-                            font.filename,
-                            base.assumingMemoryBound(to: CChar.self),
-                            Int32(raw.count)
-                        )
-                    }
-                }
-            }
-        )
+    private func makeRenderer(at directory: URL, fonts: [FontAttachment]) -> LibassSubtitleRenderer {
+        LibassSubtitleRenderer(fontsDirectory: directory, fonts: fonts, dialogueFontScale: dialogueFontScale)
     }
 
     /// Loads the subtitles into `prepared` and draws one frame with it, off screen: the fonts and
     /// libass set themselves up there (the slow part, slowest on the first item after launch).
-    private func prepare(_ prepared: AssSubtitlesRenderer, generation currentGeneration: Int) {
+    private func prepare(_ prepared: LibassSubtitleRenderer, generation currentGeneration: Int) {
         preparedRenderer = prepared
         preparedReadyAt = nil
         if let lastCanvas { prepared.setCanvasSize(lastCanvas.size, scale: lastCanvas.scale) }
@@ -300,23 +292,22 @@ final class ASSRenderCoordinator {
         install(prepared)
     }
 
-    private func install(_ renderer: AssSubtitlesRenderer) {
+    private func install(_ renderer: LibassSubtitleRenderer) {
         preparedRenderer = nil
         preparedReadyAt = nil
         rendererMadeAt = CACurrentMediaTime()
         if self.renderer != nil {
-            scheduledReload?.cancel()
-            scheduledReload = nil
-            scheduledReloadDeadline = nil
             reloadInFlightRevision = nil
             requiredReloadPasses = 0
             isRendering = false
             pendingRender = nil
             resetSnapshotCache()
-            if !offered.isEmpty {
-                hasLoadedInitialTrack = false
-                pendingReload = true
-            }
+        }
+        // A new renderer gets the whole script once (`flushIfDue`), then later lines appended.
+        hasLoadedInitialTrack = false
+        loadedEventKeys.removeAll(keepingCapacity: false)
+        if !offered.isEmpty {
+            pendingReload = true
         }
         self.renderer = renderer
         onRendererChanged?(renderer)
@@ -349,8 +340,8 @@ final class ASSRenderCoordinator {
     }
 
     /// Pipeline compensation lead (seconds). Compensates for AVPlayerLayer video presentation lead
-    /// over audio currentTime (~100ms) plus asynchronous SwiftAssRenderer workQueue rasterization,
-    /// image blending, main-thread hop, and CoreAnimation commit (~50ms).
+    /// over audio currentTime (~100ms) plus asynchronous libass rasterization on the renderer's
+    /// queue, image blending, main-thread hop, and CoreAnimation commit (~50ms).
     static let presentationPipelineLeadSeconds: TimeInterval = 0.150
 
     /// Evaluates the true presentation time of the playing media.
@@ -366,7 +357,7 @@ final class ASSRenderCoordinator {
                 if player.state == .playing {
                     // Compensate for:
                     // 1. Display scanout lead (targetTimestamp is when the prepared frame will physically be scanned out).
-                    // 2. Async render pipeline latency (libass workQueue -> blending -> main hop -> CA commit: ~50ms).
+                    // 2. Async render pipeline latency (libass queue -> blending -> main hop -> CA commit: ~50ms).
                     // 3. AVPlayerLayer video presentation lead over audio currentTime (~100ms).
                     let rate = Double(avPlayer.rate)
                     let playbackRate = rate.isFinite ? max(0, rate) : 0
@@ -390,7 +381,7 @@ final class ASSRenderCoordinator {
     }
 
     /// Single-in-flight queue gating:
-    /// Never allows more than 1 frame render task in `workQueue` at a time.
+    /// Never allows more than 1 frame render task on the renderer's queue at a time.
     /// Intermediate frames during heavy rendering are collapsed into `pendingRender`,
     /// completely preventing work queue backlog (which otherwise causes 200-500ms lag).
     private func requestRender(
@@ -425,7 +416,7 @@ final class ASSRenderCoordinator {
         let previousSnapshotRendererID = lastSnapshotRendererID
         let dialogueTimeline = loadedDialogueTimeline
         renderer.loadFrame(offset: offset) { [weak self] image in
-            // `loadFrame` completes on the renderer's serial work queue. Keep the
+            // `loadFrame` completes on the renderer's serial queue. Keep the
             // exact requested offset beside its image and resolve identities from
             // the loaded script snapshot before another render can be queued.
             let canReuseIdentity = !isRequiredReloadRender
@@ -524,10 +515,15 @@ final class ASSRenderCoordinator {
                 else { upper = min(upper, boundary) }
             }
             if offset >= event.start, offset < event.end {
-                identity.append("\(event.start)|\(event.end)|\(event.identity)")
+                identity.append(eventKey(event))
             }
         }
         return (identity, lower..<upper)
+    }
+
+    /// `start|end|line`, as the dialogue identities spell an event.
+    nonisolated static func eventKey(_ event: (start: Double, end: Double, identity: String)) -> String {
+        "\(event.start)|\(event.end)|\(event.identity)"
     }
 
     private func consume(_ cues: [SubtitleCue]) {
@@ -538,16 +534,10 @@ final class ASSRenderCoordinator {
                   offered.insert(OfferKey(id: cue.id, endTime: cue.endTime)).inserted else { continue }
             if builder.add(rawEventText: raw, start: cue.startTime, end: cue.endTime) {
                 added = true
-                earliestPendingStart = min(earliestPendingStart, cue.startTime)
             }
         }
         if added { pendingReload = true }
         flushIfDue()
-    }
-
-    private func hasActiveCue(at time: Double) -> Bool {
-        guard let renderer else { return false }
-        return !renderer.dialogues(at: time).isEmpty
     }
 
     /// A frame queued for the time before a seek is stale and goes. A pass that a reload in
@@ -579,84 +569,46 @@ final class ASSRenderCoordinator {
         )
     }
 
+    /// New cues reach the renderer: the whole script the first time, after that only the new
+    /// lines, added to its track at once (libass keeps the line on screen).
     private func flushIfDue() {
         resumeStalledReloadIfNeeded()
         guard pendingReload, let builder, let renderer else { return }
         guard reloadInFlightRevision == nil else { return }
-        let elapsed = Date().timeIntervalSince(lastReloadAt)
-        if !hasLoadedInitialTrack {
-            // First batch of cues: load immediately so subtitles appear without delay
-            lastReloadAt = Date()
-            hasLoadedInitialTrack = true
-            pendingReload = false
-            earliestPendingStart = .infinity
-            beginReload(renderer: renderer, content: builder.script())
-            return
-        }
-
-        // Batch background cue arrivals at 2 Hz and urgent arrivals at 10 Hz. This avoids
-        // multi-second entry delays without letting full-track reparses flood the renderer.
-        let sourceTime = currentPlaybackTime() - subtitleDelaySeconds
-        let isImminent = earliestPendingStart <= sourceTime + 1.0
-
-        // If a subtitle is currently active on screen and newly arrived cues are not imminent
-        // (i.e. buffered well ahead), defer reloading until the active subtitle window ends.
-        // Reloading mid-dialogue causes libass to reparse and drop frames, causing visible cues
-        // to vanish prematurely.
-        if hasActiveCue(at: sourceTime) && !isImminent {
-            let retryInterval: TimeInterval = 0.25
-            let deadline = Date().addingTimeInterval(retryInterval)
-            if let scheduledReloadDeadline, scheduledReloadDeadline <= deadline { return }
-            scheduledReload?.cancel()
-            let work = DispatchWorkItem { [weak self] in
-                guard let self else { return }
-                self.scheduledReload = nil
-                self.scheduledReloadDeadline = nil
-                self.flushIfDue()
-            }
-            scheduledReloadDeadline = deadline
-            scheduledReload = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + retryInterval, execute: work)
-            return
-        }
-
-        let minInterval: TimeInterval = isImminent ? 0.1 : 0.5
-        guard elapsed >= minInterval else {
-            let deadline = Date().addingTimeInterval(minInterval - elapsed)
-            if let scheduledReloadDeadline, scheduledReloadDeadline <= deadline { return }
-            scheduledReload?.cancel()
-            let work = DispatchWorkItem { [weak self] in
-                guard let self else { return }
-                self.scheduledReload = nil
-                self.scheduledReloadDeadline = nil
-                self.flushIfDue()
-            }
-            scheduledReloadDeadline = deadline
-            scheduledReload = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, minInterval - elapsed), execute: work)
-            return
-        }
-
-        scheduledReload?.cancel()
-        scheduledReload = nil
-        lastReloadAt = Date()
         pendingReload = false
-        earliestPendingStart = .infinity
-        beginReload(renderer: renderer, content: builder.script())
+        if !hasLoadedInitialTrack {
+            hasLoadedInitialTrack = true
+            beginReload(renderer: renderer, builder: builder)
+        } else {
+            appendNewEvents(to: renderer, from: builder)
+        }
     }
 
-    private func beginReload(renderer: AssSubtitlesRenderer, content: String) {
-        scheduledReloadDeadline = nil
+    private func beginReload(renderer: LibassSubtitleRenderer, builder: ASSScriptBuilder) {
         reloadsSinceJump += 1
         reloadRevision &+= 1
         let revision = reloadRevision
         reloadInFlightRevision = revision
         requiredReloadPasses = 1
-        loadedDialogueTimeline = builder?.eventIdentitySnapshot() ?? []
+        let timeline = builder.eventIdentitySnapshot()
+        loadedDialogueTimeline = timeline
+        loadedEventKeys = Set(timeline.map { Self.eventKey($0) })
         reloadSignal.send(.began)
-        renderer.loadTrack(content: content)
+        renderer.loadTrack(content: builder.script())
         let time = currentPlaybackTime() - subtitleDelaySeconds
         requestRender(at: time, reloadRevision: revision, isRequiredReloadRender: true)
+    }
+
+    private func appendNewEvents(to renderer: LibassSubtitleRenderer, from builder: ASSScriptBuilder) {
+        let timeline = builder.eventIdentitySnapshot()
+        var lines: [String] = []
+        for event in timeline where loadedEventKeys.insert(Self.eventKey(event)).inserted {
+            lines.append(event.identity)
+        }
+        loadedDialogueTimeline = timeline
+        guard !lines.isEmpty else { return }
+        addedLinesSinceJump += lines.count
+        renderer.appendEvents(lines)
     }
 
     /// A frame for a time on the other side of the last skip, while the picture settles there,
@@ -681,10 +633,11 @@ final class ASSRenderCoordinator {
         lastJump = (from, to, at)
         notedJumpGuard = false
         reloadsSinceJump = 0
+        addedLinesSinceJump = 0
         note(String(format: "skip %.1f to %.1f s", from, to))
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self, self.lastJump?.at == at else { return }
-            self.note("3 s after the skip: \(self.reloadsSinceJump) subtitle reloads")
+            self.note("3 s after the skip: \(self.reloadsSinceJump) whole-script loads, \(self.addedLinesSinceJump) lines added")
         }
     }
 

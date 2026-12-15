@@ -8,7 +8,6 @@ import ImageIO
 import CryptoKit
 import AetherEngine
 import AetherEngineSMB
-import SwiftAssRenderer
 
 @MainActor
 private final class SceneFrameAnalysisResultBox {
@@ -69,14 +68,14 @@ final class AetherSubtitleOverlayState: ObservableObject {
     private(set) var sourceTime: Double = 0
     @Published private(set) var nativeVideoRect: CGRect?
     @Published private(set) var fillPictureArea: CGRect?
-    @Published private(set) var assRenderer: AssSubtitlesRenderer?
+    @Published private(set) var assRenderer: LibassSubtitleRenderer?
     @Published private(set) var isASSActive = false
-    @Published private(set) var secondaryASSRenderer: AssSubtitlesRenderer?
+    @Published private(set) var secondaryASSRenderer: LibassSubtitleRenderer?
     @Published private(set) var isSecondaryASSActive = false
     let assReloadSignal = PassthroughSubject<ASSRenderCoordinator.ReloadEvent, Never>()
     let secondaryASSReloadSignal = PassthroughSubject<ASSRenderCoordinator.ReloadEvent, Never>()
-    var onASSCanvasSizeChanged: ((AssSubtitlesRenderer, CGSize, CGFloat) -> Void)?
-    var onSecondaryASSCanvasSizeChanged: ((AssSubtitlesRenderer, CGSize, CGFloat) -> Void)?
+    var onASSCanvasSizeChanged: ((LibassSubtitleRenderer, CGSize, CGFloat) -> Void)?
+    var onSecondaryASSCanvasSizeChanged: ((LibassSubtitleRenderer, CGSize, CGFloat) -> Void)?
 
     /// Whether each channel's cues shift by `subtitleDelaySeconds`.
     /// On-device generated captions are already aligned to decoded audio and ignore manual offset.
@@ -146,12 +145,12 @@ final class AetherSubtitleOverlayState: ObservableObject {
         fillPictureArea = area
     }
 
-    func updateASS(renderer: AssSubtitlesRenderer?, isActive: Bool) {
+    func updateASS(renderer: LibassSubtitleRenderer?, isActive: Bool) {
         assRenderer = renderer
         isASSActive = isActive
     }
 
-    func updateSecondaryASS(renderer: AssSubtitlesRenderer?, isActive: Bool) {
+    func updateSecondaryASS(renderer: LibassSubtitleRenderer?, isActive: Bool) {
         secondaryASSRenderer = renderer
         isSecondaryASSActive = isActive
     }
@@ -5548,6 +5547,11 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
         refreshSecondaryASSRenderer(for: tracks)
     }
 
+    private var activeASSDialogueFontScale: Double? {
+        guard activePlaybackRequest?.assMode == .scale else { return nil }
+        return SubtitleStyle.current.subScale
+    }
+
     private func refreshASSRenderer(for tracks: [TrackInfo]) {
         let selected = generatedSubtitleChannel == .primary
             ? nil
@@ -5575,7 +5579,11 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
             activeASSHeader = header
             resetAISubtitleStartupHold()
             subtitleTranslationState.reset()
-            assCoordinator.activate(header: header, itemID: currentStreamKey)
+            assCoordinator.activate(
+                header: header,
+                itemID: currentStreamKey,
+                dialogueFontScale: activeASSDialogueFontScale
+            )
         }
         subtitleOverlayState.updateASS(renderer: assCoordinator.renderer, isActive: true)
     }
@@ -5605,7 +5613,11 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
             secondaryASSCoordinator.deactivate()
             activeSecondaryASSTrackID = selected.id
             activeSecondaryASSHeader = header
-            secondaryASSCoordinator.activate(header: header, itemID: currentStreamKey)
+            secondaryASSCoordinator.activate(
+                header: header,
+                itemID: currentStreamKey,
+                dialogueFontScale: activeASSDialogueFontScale
+            )
         }
         subtitleOverlayState.updateSecondaryASS(renderer: secondaryASSCoordinator.renderer, isActive: true)
     }
@@ -6394,6 +6406,9 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
         }
         if pendingSeekTask != nil {
             shouldResumeAfterSeek = true
+            // The queued seek owns the next transport transition. Playing here would
+            // restart the pre-seek position before the asynchronous seek reaches its target.
+            return
         }
         engine.play()
         if needsPostWakePlaybackVerification && hasReloadableSession {
@@ -6456,6 +6471,7 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
         let gen = loadGeneration
         pendingSeekTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            guard !Task.isCancelled, self.loadGeneration == gen else { return }
             await self.engine.seek(to: Double(targetMs) / 1000.0, exact: exact)
             guard !Task.isCancelled, self.loadGeneration == gen else { return }
             let resume = self.shouldResumeAfterSeek
@@ -6788,7 +6804,9 @@ final class AetherPlaybackController: UIViewController, PlaybackEngineControllin
     }
 
     func applySubtitleStyle() {
-        // Host overlay owns styling.
+        guard let dialogueFontScale = activeASSDialogueFontScale else { return }
+        assCoordinator.setDialogueFontScale(dialogueFontScale)
+        secondaryASSCoordinator.setDialogueFontScale(dialogueFontScale)
     }
 
     /// Detaches a healthy, running live `AetherEngine` without stopping its transport
