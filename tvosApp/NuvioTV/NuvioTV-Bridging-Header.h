@@ -9,3 +9,5 @@
 #import "YEnc/NuvioYEnc.h"
 // CS3Bridge: the CloudStream engine in its Java VM and the browser it asks for (Core/CS3).
 #import "CS3/CS3WebHost.h"
+// Nuvio's AES for teleproto in Node.js (StreamGram, the built-in server test): NodeCrypto/.
+#import "NodeCrypto/NuvioNodeCrypto.h"
