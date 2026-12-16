@@ -1,0 +1,42 @@
+name: ASS libass PR check (fork)
+
+# Fork only, never part of the PR: builds the ass-libass-pr branch and runs the subtitle and
+# playback policy tests on it; the test IPA is built from nuvio-test-main.
+on:
+  push:
+    branches: [ass-libass-pr-ci]
+  workflow_dispatch:
+
+jobs:
+  pr-tests:
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install Tuist
+        run: brew install tuist
+      - name: Generate Xcode project
+        run: tuist generate --path tvosApp --no-open
+      - name: Subtitle and playback tests
+        env:
+          NUVIO_TEST_ARTIFACTS: ${{ runner.temp }}/nuvio-tests
+          NUVIO_DERIVED_DATA: ${{ runner.temp }}/NuvioTVDerivedData
+        run: |
+          set -o pipefail
+          report() {
+            grep -E "error: |failed \(" "$NUVIO_TEST_ARTIFACTS/xcodebuild.log" 2>/dev/null \
+              | grep -v "produced no further output" \
+              | sort -u | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+          }
+          trap 'report' ERR
+          only=()
+          for f in tvosApp/NuvioTVTests/PlaybackBackendPolicyTests.swift tvosApp/NuvioTVTests/*Subtitle*Tests.swift; do
+            [ -f "$f" ] || continue
+            for c in $(grep -ho "^final class [A-Za-z]*Tests" "$f" | sed 's/final class //'); do
+              only+=("-only-testing:NuvioTVTests/$c")
+            done
+          done
+          echo "Running: ${only[*]}"
+          bash scripts/test-tvos.sh "${only[@]}"
