@@ -23,8 +23,11 @@ struct ASSFrameImage {
 /// process-wide state.
 final class LibassSubtitleRenderer: @unchecked Sendable {
     private static let libassLock = NSLock()
+    /// How often the compositing times go to SubtitleTimingLog.
+    private static let compositingNoteInterval: UInt64 = 30_000_000_000
 
     private let queue = DispatchQueue(label: "nuvio.libass-subtitles", qos: .userInteractive)
+    private let diagnosticsPrefix: String?
 
     // Owned by `queue`.
     private var library: OpaquePointer?
@@ -32,13 +35,32 @@ final class LibassSubtitleRenderer: @unchecked Sendable {
     private var track: UnsafeMutablePointer<ASS_Track>?
     private var currentImage: ASSFrameImage?
     private var pixelScale: CGFloat = 1
+    private var compositing = CompositingStats()
 
     // Main thread: the last canvas asked for, to skip repeats.
     private var requestedCanvas: (size: CGSize, scale: CGFloat)?
 
+    /// Test builds: how long making the pictures took, noted every 30 s while subtitles change.
+    private struct CompositingStats {
+        var windowStart: UInt64 = 0
+        var composed = 0
+        var reused = 0
+        var nanoseconds: UInt64 = 0
+        var slowest: UInt64 = 0
+        var slowestWidth = 0
+        var slowestHeight = 0
+    }
+
     /// `fontsDirectory` holds the item's fonts on disk; `fonts` (an MKV's attachments) are also
     /// handed to libass from memory. `dialogueFontScale` scales dialogue only (ASS mode Scale).
-    init(fontsDirectory: URL, fonts: [FontAttachment] = [], dialogueFontScale: Double? = nil) {
+    /// With `diagnosticsPrefix`, compositing times go to SubtitleTimingLog with that prefix.
+    init(
+        fontsDirectory: URL,
+        fonts: [FontAttachment] = [],
+        dialogueFontScale: Double? = nil,
+        diagnosticsPrefix: String? = nil
+    ) {
+        self.diagnosticsPrefix = diagnosticsPrefix
         queue.async { [weak self] in
             self?.setUp(fontsDirectory: fontsDirectory, fonts: fonts, dialogueFontScale: dialogueFontScale)
         }
@@ -220,9 +242,39 @@ final class LibassSubtitleRenderer: @unchecked Sendable {
             return nil
         }
         // libass compares with its previous frame: unchanged keeps the picture already made.
-        if change == 0, let currentImage { return currentImage }
+        if change == 0, let currentImage {
+            compositing.reused += 1
+            return currentImage
+        }
+        let started = DispatchTime.now().uptimeNanoseconds
         currentImage = Self.compose(first, pixelScale: pixelScale)
+        noteCompositing(startedAt: started, image: currentImage)
         return currentImage
+    }
+
+    private func noteCompositing(startedAt started: UInt64, image: ASSFrameImage?) {
+        guard let diagnosticsPrefix else { return }
+        let now = DispatchTime.now().uptimeNanoseconds
+        let spent = now &- started
+        if compositing.windowStart == 0 { compositing.windowStart = started }
+        compositing.composed += 1
+        compositing.nanoseconds &+= spent
+        if spent > compositing.slowest, let image {
+            compositing.slowest = spent
+            compositing.slowestWidth = image.image.width
+            compositing.slowestHeight = image.image.height
+        }
+        guard now &- compositing.windowStart >= Self.compositingNoteInterval else { return }
+        let seconds = Double(now &- compositing.windowStart) / 1_000_000_000
+        let average = Double(compositing.nanoseconds) / Double(compositing.composed) / 1_000_000
+        let slowest = Double(compositing.slowest) / 1_000_000
+        SubtitleTimingLog.note(diagnosticsPrefix + String(
+            format: "compositing: %ld pictures made in %.0f s (%ld frames reused the last one), average %.2f ms, slowest %.2f ms (%ldx%ld px)",
+            compositing.composed, seconds, compositing.reused, average, slowest,
+            compositing.slowestWidth, compositing.slowestHeight
+        ))
+        compositing = CompositingStats()
+        compositing.windowStart = now
     }
 
     // MARK: - Compositing
@@ -230,9 +282,11 @@ final class LibassSubtitleRenderer: @unchecked Sendable {
     private static let minimumChannel = Float(0.9 / 255)
     private static let maximumChannel = Float(255.9 / 255)
 
-    /// One RGBA picture from libass's layers (each an alpha mask with one color), blended in
-    /// order. A port of SwiftAssRenderer's BlendImagePipeline (RenderBlend.c, MIT), with the
-    /// same math and the same output (RGBA, alpha not premultiplied), so subtitles look as before.
+    /// One picture from libass's layers (each an alpha mask with one color), blended in order as
+    /// SwiftAssRenderer's BlendImagePipeline does (RenderBlend.c, MIT). The output is premultiplied
+    /// BGRA, Core Animation's own format, so the picture goes on screen without being converted
+    /// (straight-alpha RGBA, as before, was converted for every new picture). Edges can differ
+    /// from the old output by 1/255 at most.
     private static func compose(_ first: UnsafeMutablePointer<ASS_Image>, pixelScale: CGFloat) -> ASSFrameImage? {
         var minX = Int.max
         var minY = Int.max
@@ -269,43 +323,47 @@ final class LibassSubtitleRenderer: @unchecked Sendable {
             let alpha = 255 - Int(layer.color & 0xFF)
             guard alpha > 0 else { continue }
             let stride = Int(layer.stride) >= layerWidth ? Int(layer.stride) : layerWidth
-            let normalizedAlpha = Float(Double(alpha) / 255.0)
-            let red = Float(Double((layer.color >> 24) & 0xFF) / 255.0)
-            let green = Float(Double((layer.color >> 16) & 0xFF) / 255.0)
-            let blue = Float(Double((layer.color >> 8) & 0xFF) / 255.0)
+            // Mask value (0...255) to coverage: the layer's alpha times mask / 255.
+            let coveragePerStep = Float(alpha) / 255 / 255
+            let red = Float((layer.color >> 24) & 0xFF) / 255
+            let green = Float((layer.color >> 16) & 0xFF) / 255
+            let blue = Float((layer.color >> 8) & 0xFF) / 255
             let originX = Int(layer.dst_x) - minX
             let originY = Int(layer.dst_y) - minY
             for row in 0..<layerHeight {
                 let mask = bitmap + row * stride
                 var pixel = blended + ((originY + row) * width + originX) * 4
                 for column in 0..<layerWidth {
-                    let pixelAlpha = Float(Double(Float(mask[column]) * normalizedAlpha) / 255.0)
-                    let inverse = Float(1.0 - Double(pixelAlpha))
-                    pixel[3] = pixelAlpha + pixel[3] * inverse
-                    pixel[0] = red * pixelAlpha + pixel[0] * inverse
-                    pixel[1] = green * pixelAlpha + pixel[1] * inverse
-                    pixel[2] = blue * pixelAlpha + pixel[2] * inverse
+                    let step = mask[column]
+                    if step != 0 {
+                        let pixelAlpha = Float(step) * coveragePerStep
+                        let inverse = 1 - pixelAlpha
+                        pixel[3] = pixelAlpha + pixel[3] * inverse
+                        pixel[0] = red * pixelAlpha + pixel[0] * inverse
+                        pixel[1] = green * pixelAlpha + pixel[1] * inverse
+                        pixel[2] = blue * pixelAlpha + pixel[2] * inverse
+                    }
                     pixel += 4
                 }
             }
         }
 
-        // Back to straight alpha, 8 bits per channel.
+        // Premultiplied BGRA, 8 bits per channel. A color never exceeds its alpha.
         let bytes = UnsafeMutablePointer<UInt8>.allocate(capacity: pixelCount * 4)
         for index in 0..<pixelCount {
             let source = blended + index * 4
             let target = bytes + index * 4
-            let pixelAlpha = source[3]
-            if pixelAlpha > minimumChannel {
-                target[0] = channel(source[0] / pixelAlpha)
-                target[1] = channel(source[1] / pixelAlpha)
-                target[2] = channel(source[2] / pixelAlpha)
-                target[3] = channel(pixelAlpha)
-            } else {
+            let coverage = channel(source[3])
+            if coverage == 0 {
                 target[0] = 0
                 target[1] = 0
                 target[2] = 0
                 target[3] = 0
+            } else {
+                target[0] = min(channel(source[2]), coverage)
+                target[1] = min(channel(source[1]), coverage)
+                target[2] = min(channel(source[0]), coverage)
+                target[3] = coverage
             }
         }
 
@@ -325,7 +383,9 @@ final class LibassSubtitleRenderer: @unchecked Sendable {
             bitsPerPixel: 32,
             bytesPerRow: width * 4,
             space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+            bitmapInfo: CGBitmapInfo(
+                rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            ),
             provider: provider,
             decode: nil,
             shouldInterpolate: false,
