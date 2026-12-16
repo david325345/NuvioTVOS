@@ -259,7 +259,12 @@ final class ASSRenderCoordinator {
     }
 
     private func makeRenderer(at directory: URL, fonts: [FontAttachment]) -> LibassSubtitleRenderer {
-        LibassSubtitleRenderer(fontsDirectory: directory, fonts: fonts, dialogueFontScale: dialogueFontScale)
+        LibassSubtitleRenderer(
+            fontsDirectory: directory,
+            fonts: fonts,
+            dialogueFontScale: dialogueFontScale,
+            diagnosticsPrefix: channel == .primary ? "" : "secondary: "
+        )
     }
 
     /// Loads the subtitles into `prepared` and draws one frame with it, off screen: the fonts and
