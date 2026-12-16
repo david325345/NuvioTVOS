@@ -143,6 +143,8 @@ let appTarget: Target = .target(
         .glob("NuvioTV/YEnc/*.cc", compilerFlags: "-Wno-unused-function"),
         // CS3Bridge: CloudStream plugins in a Java VM (Core/CS3), its engine and browser host.
         .glob("NuvioTV/CS3/*.m"),
+        // Nuvio's AES (CommonCrypto) for teleproto in Node.js: StreamGram, the built-in server test.
+        .glob("NuvioTV/NodeCrypto/*.c"),
     ],
     resources: [
         "NuvioTV/Images.xcassets",
@@ -207,9 +209,9 @@ let appTarget: Target = .target(
     settings: .settings(
         base: [
             "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
-            // Settings > Look > Appearance > App Icon: the six Nuvio icons, used
-            // while Nuvio Branding is on (`NuvioAppIcon`).
-            "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES": "NuvioIconOriginal NuvioIconArcticBlue NuvioIconEmerald NuvioIconRoseGold NuvioIconCopper NuvioIconGraphite",
+            // Settings > Look > Appearance > App Icon: every `NuvioAppIcon` but the
+            // app's own, which is the primary icon.
+            "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES": "NuvioIconOriginal NuvioIconArcticBlue NuvioIconEmerald NuvioIconRoseGold NuvioIconCopper NuvioIconGraphite NuvioIconLiquidGlass",
             "FRAMEWORK_SEARCH_PATHS": ["$(inherited)", "$(SRCROOT)/../Vendor/LibTorrent"],
             "HEADER_SEARCH_PATHS": ["$(inherited)", "$(SRCROOT)/../Vendor/LibTorrent"],
             "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],
