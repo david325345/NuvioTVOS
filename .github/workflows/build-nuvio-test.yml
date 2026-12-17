@@ -1,11 +1,16 @@
 name: Nuvio Test (fork)
 
 # Fork only, never part of a PR: current main with the changes being tried, as the
-# separate test app (Nuvio Test), to try them on an Apple TV.
+# separate test app (Nuvio Test), to try them on an Apple TV. nuvio-gram-test builds the
+# StreamGram test as one more app (Nuvio Gram), next to both.
 on:
   push:
-    branches: [nuvio-test-main]
+    branches: [nuvio-test-main, nuvio-gram-test]
   workflow_dispatch:
+
+env:
+  TEST_ID: ${{ github.ref_name == 'nuvio-gram-test' && 'gram' || 'test' }}
+  TEST_NAME: ${{ github.ref_name == 'nuvio-gram-test' && 'Nuvio Gram' || 'Nuvio Test' }}
 
 jobs:
   ipa:
@@ -59,18 +64,18 @@ jobs:
           stamp(".", ["Vendor"])
           stamp("MPVKit", ["."])
           PY
-      - name: Make it a separate app (Nuvio Test)
+      - name: Make it a separate app (${{ env.TEST_NAME }})
         # Its own bundle ID, name and App Group, so the test build installs next to the
         # release app instead of replacing it. Only this job: the tests keep the real IDs.
         run: |
           set -euo pipefail
-          perl -pi -e 's/^let bundleID = "com\.pyksel\.nuviotvos"$/let bundleID = "com.pyksel.nuviotvos.test"/' tvosApp/Project.swift
-          grep -q '^let bundleID = "com.pyksel.nuviotvos.test"$' tvosApp/Project.swift
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Nuvio Test" tvosApp/NuvioTV/Info.plist
-          perl -pi -e 's/group\.com\.pyksel\.nuviotvos</group.com.pyksel.nuviotvos.test</' \
+          perl -pi -e 's/^let bundleID = "com\.pyksel\.nuviotvos"$/let bundleID = "com.pyksel.nuviotvos.$ENV{TEST_ID}"/' tvosApp/Project.swift
+          grep -q "^let bundleID = \"com.pyksel.nuviotvos.$TEST_ID\"$" tvosApp/Project.swift
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $TEST_NAME" tvosApp/NuvioTV/Info.plist
+          perl -pi -e 's/group\.com\.pyksel\.nuviotvos</group.com.pyksel.nuviotvos.$ENV{TEST_ID}</' \
             tvosApp/NuvioTV/NuvioTV.entitlements tvosApp/TopShelf/TopShelf.entitlements
           perl -pi -e 's/^let projectVersion = "(\d+)"$/let projectVersion = "$1.$ENV{GITHUB_RUN_NUMBER}"/' tvosApp/Project.swift
-          echo "::notice::bundle com.pyksel.nuviotvos.test · Nuvio Test · build $(sed -n 's/^let projectVersion = "\(.*\)"$/\1/p' tvosApp/Project.swift)"
+          echo "::notice::bundle com.pyksel.nuviotvos.$TEST_ID · $TEST_NAME · build $(sed -n 's/^let projectVersion = "\(.*\)"$/\1/p' tvosApp/Project.swift)"
       - name: Build unsigned IPA
         env:
           # Swift compiled file by file instead of a whole module at once: the runner's cores
@@ -87,6 +92,6 @@ jobs:
           bash scripts/build-ipa.sh 2>&1 | tee build.log
       - uses: actions/upload-artifact@v4
         with:
-          name: NuvioTV-Test-unsigned-ipa
+          name: ${{ env.TEST_ID == 'gram' && 'NuvioTV-Gram-unsigned-ipa' || 'NuvioTV-Test-unsigned-ipa' }}
           path: build-ipa/NuvioTV-unsigned.ipa
           retention-days: 7
