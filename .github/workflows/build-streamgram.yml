@@ -1,0 +1,87 @@
+name: StreamGram package (fork)
+
+# Fork only, never part of a PR: StreamGram (github.com/ohadhaviv92/streamgram,
+# GPL-3.0) built unchanged into a ready package for the built-in server test in
+# Nuvio Test (AIOInstaller/streamgram-bootstrap.mjs installs it with
+# image-install.mjs, like an AIOStreams package):
+# - dist + production node_modules laid out flat, without symlinks (Apple TV
+#   apps can't create them; .bin folders are only symlinks);
+# - without the tag assistant's tutorial videos (~73 MB of mp4), types and maps.
+# Published as streamgram.tar.gz with nuvio-package.json next to it in the
+# release "streamgram" (replaced by each build), the default source in Nuvio.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "StreamGram commit, tag or branch"
+        required: false
+        default: "main"
+  push:
+    branches: [nuvio-test-main]
+    paths: [".github/workflows/build-streamgram.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SG_REF: ${{ github.event.inputs.ref || 'main' }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: StreamGram source
+        run: |
+          git clone --quiet https://github.com/ohadhaviv92/streamgram.git sg
+          git -C sg checkout --quiet "$SG_REF"
+          {
+            echo "SG_COMMIT=$(git -C sg rev-parse HEAD)"
+            echo "SG_SHORT=$(git -C sg rev-parse --short=8 HEAD)"
+            echo "SG_DATE=$(git -C sg log -1 --format=%cs)"
+            echo "SG_VERSION=$(node -p "require('./sg/package.json').version")"
+          } >> "$GITHUB_ENV"
+
+      - name: Build
+        working-directory: sg
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.11.0 --activate
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build
+          rm -rf node_modules
+          pnpm install --prod --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
+
+      - name: Package
+        run: |
+          mkdir stage
+          cp -R sg/dist sg/public sg/node_modules sg/package.json sg/LICENSE stage/
+          find stage/public/assets/tag-assistant -name '*.mp4' -delete || true
+          find stage/node_modules -name .bin -type d -prune -exec rm -rf {} +
+          find stage/node_modules -type f \( -name '*.d.ts' -o -name '*.map' -o -name '*.node' \) -delete
+          links=$(find stage -type l | wc -l)
+          if [ "$links" -ne 0 ]; then find stage -type l; echo "::error::$links symlinks left"; exit 1; fi
+          version="$SG_VERSION-$SG_SHORT"
+          cat > nuvio-package.json <<JSON
+          {"aiostreams": "$version", "streamgram": "$version", "commit": "$SG_COMMIT", "date": "$SG_DATE", "source": "https://github.com/ohadhaviv92/streamgram/tree/$SG_COMMIT", "license": "GPL-3.0"}
+          JSON
+          cp nuvio-package.json stage/
+          tar -C stage --owner=0 --group=0 --numeric-owner -czf streamgram.tar.gz .
+          echo "::notice::StreamGram $version ($SG_DATE): $(du -h streamgram.tar.gz | cut -f1) packed, $(du -sh stage | cut -f1) unpacked, $(find stage -type f | wc -l) files"
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="StreamGram $SG_VERSION ($SG_COMMIT, $SG_DATE) from https://github.com/ohadhaviv92/streamgram (GPL-3.0), built unchanged for the built-in server test in Nuvio Test: production node_modules flat without symlinks, without the tutorial videos. Source of this build: https://github.com/ohadhaviv92/streamgram/tree/$SG_COMMIT"
+          if gh release view streamgram -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload streamgram streamgram.tar.gz nuvio-package.json --clobber -R "$GITHUB_REPOSITORY"
+            gh release edit streamgram --notes "$notes" -R "$GITHUB_REPOSITORY"
+          else
+            gh release create streamgram streamgram.tar.gz nuvio-package.json --target "$GITHUB_SHA" \
+              --title "StreamGram for Nuvio Test" --notes "$notes" --prerelease --latest=false -R "$GITHUB_REPOSITORY"
+          fi
+          echo "::notice::https://github.com/$GITHUB_REPOSITORY/releases/download/streamgram/streamgram.tar.gz"

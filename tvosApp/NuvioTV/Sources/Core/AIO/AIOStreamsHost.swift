@@ -69,6 +69,39 @@ final class AIOStreamsHost: ObservableObject {
     /// The movie the warm-up asks for (The Matrix).
     private nonisolated static let warmUpID = "tt0133093"
 
+    // MARK: Built-in server (test): AIOStreams or StreamGram
+
+    /// What runs in Node.js here. Node.js starts once per app run, so one of them,
+    /// from the next start of Nuvio.
+    nonisolated static let builtInServerKey = "nuvio.builtInServer"
+    /// StreamGram: teleproto decrypts Telegram's data with Nuvio's AES
+    /// (NuvioNodeCrypto.c) instead of JavaScript; from the next start.
+    nonisolated static let streamGramFastDecryptionKey = "nuvio.streamgram.fastDecryption"
+    /// StreamGram is downloaded again at the next start (Update).
+    private nonisolated static let streamGramReinstallKey = "nuvio.streamgram.reinstall"
+    /// StreamGram (github.com/ohadhaviv92/streamgram) built unchanged by the
+    /// fork's workflow build-streamgram.yml.
+    nonisolated static let streamGramSource = "https://github.com/david325345/NuvioTVOS/releases/download/streamgram/streamgram.tar.gz"
+
+    enum BuiltInServer: String, CaseIterable {
+        case aioStreams = "aiostreams"
+        case streamGram = "streamgram"
+
+        var label: String {
+            switch self {
+            case .aioStreams: return "AIOStreams"
+            case .streamGram: return "StreamGram (test)"
+            }
+        }
+
+        var name: String {
+            switch self {
+            case .aioStreams: return "AIOStreams"
+            case .streamGram: return "StreamGram"
+            }
+        }
+    }
+
     enum Phase: Equatable {
         case stopped
         case starting
@@ -81,6 +114,7 @@ final class AIOStreamsHost: ObservableObject {
     enum RunKind: String {
         case aio
         case nodeTest = "node-test"
+        case streamGram = "streamgram"
     }
 
     /// Which id the AIOStreams addon is asked by for an AniList title (with
@@ -156,6 +190,16 @@ final class AIOStreamsHost: ObservableObject {
     @Published private(set) var nodeMemoryLimit: Int
     /// The heap limit the running Node.js got.
     @Published private(set) var appliedNodeMemoryLimit: Int?
+    /// What runs in Node.js from the next start (``BuiltInServer``).
+    @Published private(set) var server: BuiltInServer
+    @Published private(set) var streamGramFastDecryption: Bool
+    @Published private(set) var streamGramReinstall: Bool
+    /// StreamGram's addon: its first Telegram account's (the state file).
+    @Published private(set) var streamGramManifest: String?
+    @Published private(set) var streamGramAccounts = 0
+    @Published private(set) var streamGramVersion: String?
+    /// How fast teleproto decrypts here, measured once StreamGram runs.
+    @Published private(set) var streamGramDecryption: String?
 
     private var stateTimer: Timer?
     /// From Nuvio opening to Node.js being started.
@@ -207,6 +251,9 @@ final class AIOStreamsHost: ObservableObject {
         nodeMemoryLimit = Self.nodeMemoryLimitChoices.contains(limit) ? limit : 0
         hasBackup = Self.loadBackup() != nil
         syncToAccount = AIOSettingsSync.syncChoice() ?? false
+        server = UserDefaults.standard.string(forKey: Self.builtInServerKey).flatMap(BuiltInServer.init(rawValue:)) ?? .aioStreams
+        streamGramFastDecryption = UserDefaults.standard.object(forKey: Self.streamGramFastDecryptionKey) as? Bool ?? true
+        streamGramReinstall = UserDefaults.standard.bool(forKey: Self.streamGramReinstallKey)
         loadPreviousRun()
         let center = NotificationCenter.default
         _ = center.addObserver(forName: Notification.Name("UIApplicationDidReceiveMemoryWarningNotification"), object: nil, queue: nil) { _ in
@@ -304,10 +351,16 @@ final class AIOStreamsHost: ObservableObject {
     nonisolated static let addonChangedNotification = Notification.Name("nuvio.aio.experiment.addonChanged")
 
     private func publishAddon() {
-        let url = (phase == .running && addonEnabled && configurationVerified) ? manifestURL.flatMap(URL.init(string:)) : nil
+        var url = (phase == .running && addonEnabled && configurationVerified) ? manifestURL.flatMap(URL.init(string:)) : nil
         let coming = url == nil && addonEnabled && (phase == .starting || (phase == .running && checkingConfiguration))
-        let pending = coming ? manifestURL.flatMap(URL.init(string:)) : nil
-        let serving = addonEnabled && (phase == .starting || phase == .running)
+        var pending = coming ? manifestURL.flatMap(URL.init(string:)) : nil
+        var serving = addonEnabled && (phase == .starting || phase == .running)
+        if runKind == .streamGram {
+            // StreamGram's addon once it runs with a Telegram account; it takes no plugins.
+            url = (phase == .running && addonEnabled) ? streamGramManifest.flatMap(URL.init(string:)) : nil
+            pending = nil
+            serving = false
+        }
         Self.addonLock.lock()
         let changed = Self.currentAddonURL != url || Self.servingAddon != serving
         Self.currentAddonURL = url
@@ -528,6 +581,46 @@ final class AIOStreamsHost: ObservableObject {
         AIOSettingsSync.setSyncChoice(enabled)
     }
 
+    /// From the next start of Nuvio (Node.js runs one of them per app run).
+    func setServer(_ value: BuiltInServer) {
+        server = value
+        UserDefaults.standard.set(value.rawValue, forKey: Self.builtInServerKey)
+    }
+
+    func cycleServer() {
+        let all = BuiltInServer.allCases
+        setServer(all[((all.firstIndex(of: server) ?? 0) + 1) % all.count])
+    }
+
+    func setStreamGramFastDecryption(_ enabled: Bool) {
+        streamGramFastDecryption = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.streamGramFastDecryptionKey)
+    }
+
+    /// StreamGram is downloaded again at the next start (on: until then).
+    func setStreamGramReinstall(_ enabled: Bool) {
+        streamGramReinstall = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.streamGramReinstallKey)
+    }
+
+    /// StreamGram's own setup page (its password, Telegram login, channels) from
+    /// a computer or phone on the same network, while it runs.
+    var streamGramSetupURL: String? {
+        guard runKind == .streamGram, phase == .running, let host = Self.localIPv4Address() else { return nil }
+        return "http://\(host):\(Self.aioPort)/"
+    }
+
+    /// The built-in addon's address for the Add-ons list: StreamGram's while it
+    /// is the server, else AIOStreams'.
+    var builtInAddonManifest: String? {
+        runKind == .streamGram || (runKind == nil && server == .streamGram) ? streamGramManifest : manifestURL
+    }
+
+    /// The name of what runs (or will run) in Node.js.
+    var builtInServerName: String {
+        (runKind == .streamGram || (runKind == nil && server == .streamGram)) ? BuiltInServer.streamGram.name : BuiltInServer.aioStreams.name
+    }
+
     /// The configuration page from a computer or phone on the same network:
     /// the active configuration's own `/stremio/<uuid>/<encrypted>/configure`
     /// URL when one is already saved (so scanning opens it to edit instead of
@@ -586,7 +679,8 @@ final class AIOStreamsHost: ObservableObject {
     }
 
     private func reconcileConfigurationSetup() {
-        let eligible = configurationSheetVisible && configurationSheetActive && phase == .running
+        // StreamGram has its own setup page and password (streamGramSetupURL).
+        let eligible = configurationSheetVisible && configurationSheetActive && phase == .running && runKind != .streamGram
         if setupEligible != eligible {
             setupEligible = eligible
             setupGeneration &+= 1
@@ -688,6 +782,10 @@ final class AIOStreamsHost: ObservableObject {
 
     func start() {
         guard !started else { return }
+        if server == .streamGram {
+            startStreamGram()
+            return
+        }
         guard let installer = Self.installer, let home = Self.versionsHome else {
             phase = .unavailable("The AIOStreams installer is not in this build.")
             return
@@ -809,6 +907,90 @@ final class AIOStreamsHost: ObservableObject {
         )
     }
 
+    /// StreamGram (Telegram) in place of AIOStreams, as a test: installed from
+    /// its package and started by streamgram-bootstrap.mjs (in AIOInstaller).
+    /// Its data (config.json with the Telegram sessions) in Application
+    /// Support; its setup page on the network on its own port, with its own
+    /// password; its addon added once a Telegram account is connected.
+    private func startStreamGram() {
+        guard let installer = Self.installer,
+              FileManager.default.fileExists(atPath: installer.appendingPathComponent("streamgram-bootstrap.mjs").path) else {
+            phase = .unavailable("StreamGram's installer is not in this build.")
+            return
+        }
+        guard let nodeStart = Self.nodeStartFunction() else {
+            phase = .unavailable("Node.js (NodeMobile.framework) is not in this build.")
+            return
+        }
+        let fileManager = FileManager.default
+        guard let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+            phase = .unavailable("No caches folder.")
+            return
+        }
+        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        var dataDirectory = (support ?? caches).appendingPathComponent("StreamGram", isDirectory: true)
+        if (try? fileManager.createDirectory(at: dataDirectory, withIntermediateDirectories: true)) == nil {
+            dataDirectory = caches.appendingPathComponent("StreamGram", isDirectory: true)
+            try? fileManager.createDirectory(at: dataDirectory, withIntermediateDirectories: true)
+        }
+        let home = caches.appendingPathComponent("StreamGram-versions", isDirectory: true)
+        let compileCache = caches.appendingPathComponent("StreamGram-compile-cache", isDirectory: true)
+        for directory in [home, compileCache] {
+            try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let stateFile = dataDirectory.appendingPathComponent("nuvio-state.json")
+        try? fileManager.removeItem(at: stateFile)
+        let wakeFile = dataDirectory.appendingPathComponent("nuvio-wake")
+        if !fileManager.fileExists(atPath: wakeFile.path) {
+            fileManager.createFile(atPath: wakeFile.path, contents: Data())
+        }
+        Self.wakeFile = wakeFile
+
+        var environment: [String: String] = [
+            "HOME": dataDirectory.path,
+            "TMPDIR": NSTemporaryDirectory(),
+            "NODE_ENV": "production",
+            "NO_COLOR": "1",
+            "NODE_COMPILE_CACHE": compileCache.path,
+            "NODE_COMPILE_CACHE_PORTABLE": "1",
+            "UV_THREADPOOL_SIZE": "4",
+            "PORT": String(Self.aioPort),
+            // Its addon and stream links: Nuvio plays them here.
+            "PUBLIC_URL": "http://127.0.0.1:\(Self.aioPort)",
+            "NUVIO_EMBEDDED": "1",
+            "NUVIO_STATE_FILE": stateFile.path,
+            "NUVIO_WAKE_FILE": wakeFile.path,
+            "NUVIO_SG_HOME": home.path,
+            "NUVIO_SG_SOURCE": Self.streamGramSource,
+            "NUVIO_SG_DATA": dataDirectory.path,
+            "NUVIO_SG_REINSTALL": streamGramReinstall ? "1" : "0",
+        ]
+        // Nuvio's AES for teleproto, linked into Node.js before it starts (NuvioNodeCrypto.c);
+        // off, or not linked: teleproto's own JavaScript.
+        let linked = streamGramFastDecryption ? NuvioNodeCryptoRegister() : 0
+        if !streamGramFastDecryption || linked == 0 { environment["CIFRANTE_NATIVE"] = "0" }
+        if streamGramReinstall { setStreamGramReinstall(false) }
+        for (name, value) in environment {
+            setenv(name, value, 1)
+        }
+        let availableMB = Int(os_proc_available_memory() / 1_048_576)
+        let heapLimit = Self.nodeHeapLimitMB(setting: nodeMemoryLimit, availableMB: availableMB)
+        appliedNodeMemoryLimit = heapLimit
+        launch(
+            .streamGram,
+            nodeStart: nodeStart,
+            arguments: ["node", "--max-old-space-size=\(heapLimit)", installer.appendingPathComponent("streamgram-bootstrap.mjs").path],
+            stateFile: stateFile,
+            backupFile: nil
+        )
+        Self.note("data: \(dataDirectory.path)")
+        Self.note(
+            "fast decryption: "
+                + (streamGramFastDecryption ? (linked == 0 ? "on, but Nuvio's AES could not be linked into Node.js" : "on (Nuvio's AES linked into Node.js)") : "off")
+        )
+        Self.note("Node.js memory limit \(heapLimit) MB")
+    }
+
     /// Only Node.js with a short self-test, no AIOStreams: tells a crash of
     /// Node.js itself on this Apple TV from one in AIOStreams, and measures
     /// AIOStreams' way of downloading against Node.js' own.
@@ -835,7 +1017,13 @@ final class AIOStreamsHost: ObservableObject {
         publishAddon()
         Self.saveRunRecord(kind: kind, ready: false)
         openLog()
-        Self.note("start: \(kind == .aio ? "AIOStreams \(packageVersion)" : "Node.js test") · \(Self.deviceDescription()) · \(Self.memoryDescription())")
+        let what: String
+        switch kind {
+        case .aio: what = "AIOStreams \(packageVersion)"
+        case .nodeTest: what = "Node.js test"
+        case .streamGram: what = "StreamGram (test)"
+        }
+        Self.note("start: \(what) · \(Self.deviceDescription()) · \(Self.memoryDescription())")
         Self.note("arguments: " + arguments.dropFirst().map { $0.count > 200 ? "<script>" : $0 }.joined(separator: " "))
 
         let thread = Thread {
@@ -854,13 +1042,13 @@ final class AIOStreamsHost: ObservableObject {
                 shared.publishAddon()
             }
         }
-        thread.name = "Node.js (AIOStreams)"
+        thread.name = kind == .streamGram ? "Node.js (StreamGram)" : "Node.js (AIOStreams)"
         thread.stackSize = 16 << 20
         // Test build: SmoothnessTest (fork only).
         thread.qualityOfService = SmoothnessTest.threadQoS
         Self.note("Node.js priority: \(SmoothnessTest.label)")
         thread.start()
-        if kind == .aio { startMemoryLog() }
+        if kind != .nodeTest { startMemoryLog() }
 
         scheduleStateTimer(every: 0.25, stateFile: stateFile, backupFile: backupFile)
         if logVisible { startLogTimer() }
@@ -886,6 +1074,10 @@ final class AIOStreamsHost: ObservableObject {
         if let backupFile { takeBackup(from: backupFile) }
         guard let data = try? Data(contentsOf: file),
               let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        if runKind == .streamGram {
+            readStreamGramState(state, file: file)
+            return
+        }
         let wasStarting = phase == .starting
         if let status = state["status"] as? String {
             switch (status, phase) {
@@ -940,6 +1132,46 @@ final class AIOStreamsHost: ObservableObject {
             }
         }
         reconcileConfigurationSetup()
+        publishAddon()
+    }
+
+    /// StreamGram's state (streamgram-bootstrap.mjs): installing, running, its
+    /// version, its addon (the first Telegram account's) and the decryption speed.
+    private func readStreamGramState(_ state: [String: Any], file: URL) {
+        let wasStarting = phase == .starting
+        if let status = state["status"] as? String {
+            switch (status, phase) {
+            case ("running", .starting): phase = .running
+            case ("failed", _), ("stopped", _):
+                phase = .unavailable("StreamGram stopped: \(state["error"] as? String ?? "see the log") — restart Nuvio to try again")
+            default: break
+            }
+        }
+        installProgress = state["status"] as? String == "installing" ? state["installing"] as? String : nil
+        if let version = state["version"] as? String, !version.isEmpty { streamGramVersion = version }
+        if let seconds = state["startupSeconds"] as? Double { startupSeconds = seconds }
+        if let rss = state["rssMB"] as? Int { nodeMemoryMB = rss }
+        if let decryption = state["decryption"] as? String, !decryption.isEmpty { streamGramDecryption = decryption }
+        if let accounts = state["accounts"] as? Int { streamGramAccounts = accounts }
+        let manifest = (state["manifest"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        if manifest != streamGramManifest {
+            streamGramManifest = manifest
+            Self.note(manifest == nil ? "StreamGram addon: none (no Telegram account yet)" : "StreamGram addon added")
+        }
+        if phase == .running, wasStarting, let startDate {
+            noticedSeconds = Date().timeIntervalSince(startDate)
+            Self.note(String(format: "Nuvio saw StreamGram answering %.2f s after starting Node.js", noticedSeconds ?? 0))
+        }
+        if phase == .running, !markedReady {
+            markedReady = true
+            Self.saveRunRecord(kind: .streamGram, ready: true)
+            Self.note("ready · \(Self.memoryDescription())")
+            Self.rearmCrashNotes()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { Self.updateRunRecord(["settled": true]) }
+        }
+        if wasStarting, phase != .starting {
+            scheduleStateTimer(every: 2, stateFile: file, backupFile: nil)
+        }
         publishAddon()
     }
 
@@ -1013,7 +1245,7 @@ final class AIOStreamsHost: ObservableObject {
     /// If not, it comes back from the backup (as a new configuration with the
     /// same settings and password), or Nuvio says so.
     func checkConfiguration() async {
-        guard phase == .running, !checkingConfiguration else { return }
+        guard runKind == .aio, phase == .running, !checkingConfiguration else { return }
         // A newer configuration from the Nuvio account comes first.
         if UserDefaults.standard.bool(forKey: AIOSettingsSync.pendingBackupKey), await applySyncedBackup() {
             return
@@ -1113,7 +1345,7 @@ final class AIOStreamsHost: ObservableObject {
     @discardableResult
     func applySyncedBackup() async -> Bool {
         let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: AIOSettingsSync.pendingBackupKey), phase == .running, !checkingConfiguration else { return false }
+        guard runKind == .aio, defaults.bool(forKey: AIOSettingsSync.pendingBackupKey), phase == .running, !checkingConfiguration else { return false }
         guard let backup = Self.loadBackup(), let config = backup["config"],
               let password = backup["password"] as? String else { return false }
         defaults.removeObject(forKey: AIOSettingsSync.pendingBackupKey)
@@ -1433,7 +1665,7 @@ final class AIOStreamsHost: ObservableObject {
     /// slow it down, so the warm-up waits a moment and is left out when a
     /// search came since then (nuvio-main.mjs notes when).
     func warmUp(unlessSearchSince since: Date? = nil) async {
-        guard phase == .running, addonEnabled, configurationVerified, !warmingUp, manifestURL != nil else { return }
+        guard runKind == .aio, phase == .running, addonEnabled, configurationVerified, !warmingUp, manifestURL != nil else { return }
         Self.rearmCrashNotes()
         warmingUp = true
         defer { warmingUp = false }
@@ -1477,9 +1709,10 @@ final class AIOStreamsHost: ObservableObject {
     /// its connections to add-ons and debrid have gone stale.
     private func enteredForeground() {
         defer { backgroundSince = nil }
-        guard runKind == .aio, phase == .running else { return }
-        // Every time: Node.js checks its ports at once (nuvio-main.mjs).
+        guard runKind == .aio || runKind == .streamGram, phase == .running else { return }
+        // Every time: Node.js checks its ports at once (nuvio-main.mjs, streamgram-bootstrap.mjs).
         Self.pokeNode()
+        guard runKind == .aio else { return }
         guard let since = backgroundSince else { return }
         let away = Date().timeIntervalSince(since)
         let back = Date()
@@ -1643,19 +1876,19 @@ final class AIOStreamsHost: ObservableObject {
         } else if let exited = lines.last(where: { $0.hasPrefix("[nuvio] Node.js exited") }) {
             summary = String(exited.dropFirst("[nuvio] ".count))
             unexpected = !exited.hasSuffix("code 0")
-        } else if kind == .aio && onScreen {
+        } else if kind != .nodeTest && onScreen {
             summary = (ready ? "Closed by tvOS while Nuvio was on screen" : "Closed by tvOS during the start, Nuvio on screen")
                 + ", most likely out of memory" + (lastMemory.map { " — last: \($0)" } ?? "")
-        } else if kind == .aio && !ready {
+        } else if kind != .nodeTest && !ready {
             summary = "Ended during the start without a message — tvOS probably closed Nuvio (memory?)"
         } else {
             unexpected = false
         }
-        lastStartUnfinished = kind == .aio && !ready
-        lastRunClosedEarly = kind == .aio && ready && onScreen && !settled && unexpected
+        lastStartUnfinished = kind != .nodeTest && !ready
+        lastRunClosedEarly = kind != .nodeTest && ready && onScreen && !settled && unexpected
         let date = record?["date"] as? Date
         previousRun = PreviousRun(
-            summary: (kind == .nodeTest ? "Node.js test: " : "") + summary,
+            summary: (kind == .nodeTest ? "Node.js test: " : kind == .streamGram ? "StreamGram: " : "") + summary,
             unexpected: unexpected,
             date: date,
             lines: Array(lines.suffix(80).map(Self.shorten))
