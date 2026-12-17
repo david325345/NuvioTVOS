@@ -31950,7 +31950,7 @@ private struct StreamGramHostSection: View {
             if aio.phase == .stopped {
                 SettingsActionRow(
                     title: "Start StreamGram",
-                    subtitle: "The first start downloads StreamGram (about 15 MB). It then runs until Nuvio is closed.",
+                    subtitle: "The first start downloads StreamGram's newest release (about 16 MB). It then runs until Nuvio is closed.",
                     value: "Start",
                     accentColor: accentColor
                 ) {
@@ -31984,7 +31984,7 @@ private struct StreamGramHostSection: View {
 
             SettingsActionRow(
                 title: "Update StreamGram",
-                subtitle: "Downloads StreamGram again at the next start of Nuvio: the newest build of its GitHub (made unchanged by the fork's workflow)."
+                subtitle: "Looks for a newer StreamGram release on its GitHub at the next start of Nuvio, and installs it."
                     + (aio.streamGramVersion.map { "\nInstalled: \($0)" } ?? ""),
                 value: aio.streamGramReinstall ? "Next start" : "Update",
                 accentColor: accentColor
