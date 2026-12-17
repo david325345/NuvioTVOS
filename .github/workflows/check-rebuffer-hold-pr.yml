@@ -1,0 +1,40 @@
+name: Rebuffer hold PR check (fork)
+
+# Fork only, never part of the PR: upstream main does not build the app right now
+# (ASSRenderCoordinator), so this runs the engine's own tests for the change on macOS
+# and builds the engine for tvOS.
+on:
+  push:
+    branches: [rebuffer-hold-pr-ci]
+  workflow_dispatch:
+
+jobs:
+  engine:
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Engine tests (rebuffer hold, diag state, rebuffer progress)
+        working-directory: Vendor/AetherEngine
+        run: |
+          swift test --filter 'SoftwareRebufferHoldTests|SWPlaybackDiagStateTests|RebufferProgressTests' > "$RUNNER_TEMP/t.log" 2>&1
+          code=$?
+          grep -E "error: |failed|passed after|Test run with|Executed .* with" "$RUNNER_TEMP/t.log" | tail -60
+          grep -E "error: " "$RUNNER_TEMP/t.log" | sort -u | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+          echo "EXIT=$code"
+          exit $code
+      - name: Engine for tvOS
+        working-directory: Vendor/AetherEngine
+        run: |
+          xcodebuild -scheme AetherEngine -destination 'generic/platform=tvOS' -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/tvos.log" 2>&1
+          code=$?
+          grep -E "error: |BUILD (SUCCEEDED|FAILED)" "$RUNNER_TEMP/tvos.log" | sort -u | tail -30
+          exit $code
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rebuffer-hold-logs
+          path: ${{ runner.temp }}/*.log
+          if-no-files-found: ignore
