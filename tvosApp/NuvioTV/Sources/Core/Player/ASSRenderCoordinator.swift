@@ -47,6 +47,15 @@ final class ASSRenderCoordinator {
     private var loadedEventKeys = Set<String>()
     private var lastSourceTime = 0.0
     private var lastSourceTimeWallClock = CACurrentMediaTime()
+    /// Whether the clock moved at its last report. AetherEngine's software route reports every
+    /// 0.25 s, also while the picture waits for audio after a skip (the same time at each report),
+    /// so a frame counts on from the last report only while the clock runs. Counting on from a
+    /// standing clock ran the time ahead and back at every report: a line starting or ending in
+    /// that quarter second blinked, once or several times.
+    private var clockIsRunning = false
+    /// The time the display link last drew. Between skips it never goes back: a report a little
+    /// behind the counted-on time holds the subtitles for a moment instead of stepping them back.
+    private var lastDrawnOffset: TimeInterval?
     private var subtitleDelaySeconds = 0.0
     private var displayLink: CADisplayLink?
     private var isRendering = false
@@ -92,6 +101,7 @@ final class ASSRenderCoordinator {
 
     func setSubtitleDelay(_ seconds: Double) {
         subtitleDelaySeconds = seconds
+        lastDrawnOffset = nil
         let target = currentPlaybackTime() - seconds
         requestRender(at: target)
     }
@@ -154,10 +164,12 @@ final class ASSRenderCoordinator {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] sourceTime in
                 guard let self else { return }
-                if abs(sourceTime - self.lastSourceTime) > 1.0 {
+                let jumped = abs(sourceTime - self.lastSourceTime) > 1.0
+                if jumped {
                     self.noteJump(from: self.lastSourceTime, to: sourceTime)
                     self.dropStalePendingRender(at: sourceTime - self.subtitleDelaySeconds)
                 }
+                self.clockIsRunning = !jumped && sourceTime > self.lastSourceTime
                 self.lastSourceTime = sourceTime
                 self.lastSourceTimeWallClock = CACurrentMediaTime()
                 self.flushIfDue()
@@ -173,6 +185,7 @@ final class ASSRenderCoordinator {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
                 guard let self else { return }
+                self.lastDrawnOffset = nil
                 if state == .playing {
                     self.startDisplayLink()
                 } else {
@@ -206,6 +219,8 @@ final class ASSRenderCoordinator {
         preparedRenderer = nil
         preparedReadyAt = nil
         lastJump = nil
+        clockIsRunning = false
+        lastDrawnOffset = nil
         rendererMadeAt = nil
         resetSnapshotCache()
     }
@@ -341,7 +356,12 @@ final class ASSRenderCoordinator {
         flushIfDue()
         swapPreparedRendererIfDue()
         let targetTime = currentPlaybackTime(targetTimestamp: link.targetTimestamp)
-        requestRender(at: targetTime - subtitleDelaySeconds)
+        var offset = targetTime - subtitleDelaySeconds
+        if let last = lastDrawnOffset, offset < last, last - offset < 1.0 {
+            offset = last
+        }
+        lastDrawnOffset = offset
+        requestRender(at: offset)
     }
 
     /// Pipeline compensation lead (seconds). Compensates for AVPlayerLayer video presentation lead
@@ -377,7 +397,7 @@ final class ASSRenderCoordinator {
             }
         }
         let elapsed = CACurrentMediaTime() - lastSourceTimeWallClock
-        var base = lastSourceTime + (elapsed >= 0 && elapsed < 0.5 ? elapsed : 0)
+        var base = lastSourceTime + (clockIsRunning && elapsed >= 0 && elapsed < 0.5 ? elapsed : 0)
         if player.state == .playing {
             let vsyncLead = targetTimestamp.map { max(0, min(0.08, $0 - CACurrentMediaTime())) } ?? 0
             base += vsyncLead + Self.presentationPipelineLeadSeconds
@@ -622,7 +642,7 @@ final class ASSRenderCoordinator {
     private func settledOffset(_ offset: TimeInterval) -> TimeInterval {
         guard let jump = lastJump, CACurrentMediaTime() - jump.at < Self.jumpSettleSeconds else { return offset }
         let elapsed = CACurrentMediaTime() - lastSourceTimeWallClock
-        let running = player.state == .playing && elapsed >= 0 && elapsed < 0.5 ? elapsed : 0
+        let running = player.state == .playing && clockIsRunning && elapsed >= 0 && elapsed < 0.5 ? elapsed : 0
         let clock = lastSourceTime + running - subtitleDelaySeconds
         let forward = jump.to > jump.from
         guard forward ? offset < clock - 0.5 : offset > clock + 0.5 else { return offset }
@@ -636,6 +656,7 @@ final class ASSRenderCoordinator {
     private func noteJump(from: Double, to: Double) {
         let at = CACurrentMediaTime()
         lastJump = (from, to, at)
+        lastDrawnOffset = nil
         notedJumpGuard = false
         reloadsSinceJump = 0
         addedLinesSinceJump = 0
