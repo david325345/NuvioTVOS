@@ -5,7 +5,7 @@ import Foundation
 /// player's Export diagnostics. Kept apart from the playback log, whose AetherEngine lines would
 /// push these out of the export's last 120.
 enum SubtitleTimingLog {
-    static let limit = 150
+    static let limit = 400
 
     private static let lock = NSLock()
     private nonisolated(unsafe) static var lines: [(timestamp: Date, message: String)] = []

@@ -88,6 +88,12 @@ final class ASSRenderCoordinator {
     private var reloadsSinceJump = 0
     private var addedLinesSinceJump = 0
     private var rendererMadeAt: CFTimeInterval?
+    private var afterSkipLineNotes = 0
+    private var afterSkipIdentity: [String]?
+    private var notedClockRuns = false
+    private var heldFrames = 0
+    private var largestHeldStep = 0.0
+    private var holdWindowStart = CACurrentMediaTime()
 
     private struct OfferKey: Hashable {
         let id: Int
@@ -169,7 +175,9 @@ final class ASSRenderCoordinator {
                     self.noteJump(from: self.lastSourceTime, to: sourceTime)
                     self.dropStalePendingRender(at: sourceTime - self.subtitleDelaySeconds)
                 }
+                let wasRunning = self.clockIsRunning
                 self.clockIsRunning = !jumped && sourceTime > self.lastSourceTime
+                self.noteClockAfterSkip(wasRunning: wasRunning)
                 self.lastSourceTime = sourceTime
                 self.lastSourceTimeWallClock = CACurrentMediaTime()
                 self.flushIfDue()
@@ -358,6 +366,8 @@ final class ASSRenderCoordinator {
         let targetTime = currentPlaybackTime(targetTimestamp: link.targetTimestamp)
         var offset = targetTime - subtitleDelaySeconds
         if let last = lastDrawnOffset, offset < last, last - offset < 1.0 {
+            heldFrames += 1
+            largestHeldStep = max(largestHeldStep, last - offset)
             offset = last
         }
         lastDrawnOffset = offset
@@ -485,10 +495,12 @@ final class ASSRenderCoordinator {
                     self.reloadInFlightRevision = nil
                     self.cacheAcceptedSnapshot(snapshot, validity: identityState.validity)
                     self.reloadSignal.send(.finished(snapshot))
+                    self.noteLinesAfterSkip(snapshot)
                 } else if reloadRevision == nil, self.reloadInFlightRevision == nil,
                           !isRequiredReloadRender {
                     self.cacheAcceptedSnapshot(snapshot, validity: identityState.validity)
                     self.reloadSignal.send(.frameRendered(snapshot))
+                    self.noteLinesAfterSkip(snapshot)
                 }
                 self.isRendering = false
                 if let next = self.pendingRender {
@@ -660,11 +672,49 @@ final class ASSRenderCoordinator {
         notedJumpGuard = false
         reloadsSinceJump = 0
         addedLinesSinceJump = 0
+        afterSkipLineNotes = 0
+        afterSkipIdentity = nil
+        notedClockRuns = false
         note(String(format: "skip %.1f to %.1f s", from, to))
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self, self.lastJump?.at == at else { return }
             self.note("3 s after the skip: \(self.reloadsSinceJump) whole-script loads, \(self.addedLinesSinceJump) lines added")
         }
+    }
+
+    /// Test builds: when the clock starts running after a skip (the picture waits for audio until then),
+    /// and every 30 s how often a frame held the subtitle time instead of stepping it back.
+    private func noteClockAfterSkip(wasRunning: Bool) {
+        let now = CACurrentMediaTime()
+        if clockIsRunning, !wasRunning, !notedClockRuns, let jump = lastJump, now - jump.at < 3 {
+            notedClockRuns = true
+            note("+\(Int((now - jump.at) * 1000)) ms after the skip: the clock runs")
+        }
+        if now - holdWindowStart >= 30 {
+            if heldFrames > 0 {
+                note(String(format: "the subtitle time held %ld times in %.0f s instead of stepping back, at most %.0f ms",
+                            heldFrames, now - holdWindowStart, largestHeldStep * 1000))
+            }
+            heldFrames = 0
+            largestHeldStep = 0
+            holdWindowStart = now
+        }
+    }
+
+    /// Test builds: for 2 s after a skip, every change of the lines drawn (at most 10 a skip), so a
+    /// blink shows as a line, "no line" and the same line again.
+    private func noteLinesAfterSkip(_ snapshot: ASSRenderSnapshot) {
+        guard let jump = lastJump else { return }
+        let ms = Int((CACurrentMediaTime() - jump.at) * 1000)
+        guard ms <= 2000, afterSkipLineNotes < 10, snapshot.dialogueIdentity != afterSkipIdentity else { return }
+        afterSkipIdentity = snapshot.dialogueIdentity
+        afterSkipLineNotes += 1
+        let lines = snapshot.dialogueIdentity.isEmpty ? "no line" : snapshot.dialogueIdentity.map { key -> String in
+            let parts = key.split(separator: "|", maxSplits: 2)
+            guard parts.count > 1, let start = Double(String(parts[0])), let end = Double(String(parts[1])) else { return "?" }
+            return String(format: "%.2f–%.2f", start, end)
+        }.joined(separator: ", ")
+        note(String(format: "+%ld ms after the skip, frame for %.2f s: ", ms, snapshot.offset) + lines)
     }
 
     /// Test builds: a note in SubtitleTimingLog (the secondary subtitles' marked so).
