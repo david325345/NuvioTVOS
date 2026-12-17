@@ -143,8 +143,6 @@ let appTarget: Target = .target(
         .glob("NuvioTV/YEnc/*.cc", compilerFlags: "-Wno-unused-function"),
         // CS3Bridge: CloudStream plugins in a Java VM (Core/CS3), its engine and browser host.
         .glob("NuvioTV/CS3/*.m"),
-        // Nuvio's AES (CommonCrypto) for teleproto in Node.js: StreamGram, the built-in server test.
-        .glob("NuvioTV/NodeCrypto/*.c"),
     ],
     resources: [
         "NuvioTV/Images.xcassets",

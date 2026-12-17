@@ -22554,7 +22554,7 @@ private struct AddonsSettingsSection: View {
         .task(id: "\(syncRefreshGeneration)\n\(streamAddonManifestURL)\n\(streamAddonManifestURLs)\n\(streamAddonManifestStates)") {
             await loadSyncedAddons()
         }
-        .task(id: "\(aio.builtInAddonManifest ?? "")\n\(aio.phase == .running)") {
+        .task(id: "\(aio.manifestURL ?? "")\n\(aio.phase == .running)") {
             await loadAIOManifest()
         }
         .onReceive(NotificationCenter.default.publisher(for: NuvioSyncManager.homeContentSyncedNotification).receive(on: RunLoop.main)) { _ in
@@ -22600,7 +22600,7 @@ private struct AddonsSettingsSection: View {
     /// unless the same configuration was also added by hand and is on (then the
     /// streams come from that row, as `AIOStreamsHost.aioAddonURLs` does).
     private var aioRowURL: URL? {
-        guard let manifest = aio.builtInAddonManifest, let url = URL(string: manifest) else { return nil }
+        guard let manifest = aio.manifestURL, let url = URL(string: manifest) else { return nil }
         if let uuid = AIOStreamsHost.uuid(fromManifest: manifest),
            syncedAddons.contains(where: { $0.isEnabled && $0.url.absoluteString.contains("/stremio/\(uuid)/") }) {
             return nil
@@ -22642,7 +22642,7 @@ private struct AddonsSettingsSection: View {
         if let url = aioRowURL {
             let addon: SyncedAddon = {
                 var addon = (aioManifestAddon?.url == url ? aioManifestAddon : nil)
-                    ?? SyncedAddon(url: url, isEnabled: aio.addonEnabled, customName: aio.builtInServerName)
+                    ?? SyncedAddon(url: url, isEnabled: aio.addonEnabled, customName: "AIOStreams")
                 addon.isEnabled = aio.addonEnabled
                 return addon
             }()
@@ -22660,13 +22660,6 @@ private struct AddonsSettingsSection: View {
     }
 
     private var aioRowSubtitle: String {
-        if aio.builtInServerName == AIOStreamsHost.BuiltInServer.streamGram.name {
-            switch aio.phase {
-            case .running: return "StreamGram (Telegram) running in Nuvio on this Apple TV, a test — its place sets the stream order"
-            case .starting: return "StreamGram is starting on this Apple TV"
-            default: return "StreamGram on this Apple TV — not running now (Settings → AIOStreams)"
-            }
-        }
         switch aio.phase {
         case .running:
             return L10n.string("tvos_settings_aio_addon_running", fallback: "AIOStreams running in Nuvio on this Apple TV — its place sets the stream order")
@@ -31514,9 +31507,7 @@ private struct AIOStreamsHostSummaryCard: View {
     }
 
     private var status: String {
-        let version = aio.runKind == .streamGram || (aio.runKind == nil && aio.server == .streamGram)
-            ? " · StreamGram (test)"
-            : aio.packageVersion.isEmpty ? "" : " · AIOStreams \(aio.packageVersion)"
+        let version = aio.packageVersion.isEmpty ? "" : " · AIOStreams \(aio.packageVersion)"
         switch aio.phase {
         case .running: return L10n.string("tvos_settings_aiostreams_status_running", fallback: "Running") + version
         case .starting: return L10n.string("tvos_settings_aiostreams_status_starting", fallback: "Starting…")
@@ -31542,19 +31533,6 @@ private struct AIOStreamsHostSheet: View {
             subtitle: "Node.js \(aio.packageVersion.isEmpty ? "" : "· AIOStreams \(aio.packageVersion)")"
         ) {
             VStack(alignment: .leading, spacing: 22) {
-                SettingsActionRow(
-                    title: "Built-in server",
-                    subtitle: "What runs in Node.js on this Apple TV. Node.js starts once per run of Nuvio, so a change applies after Nuvio is restarted."
-                        + (aio.runKind == .aio ? "\nNow: AIOStreams" : aio.runKind == .streamGram ? "\nNow: StreamGram" : ""),
-                    value: aio.server.label,
-                    accentColor: accentColor
-                ) {
-                    aio.cycleServer()
-                }
-
-                if aio.server == .streamGram {
-                    StreamGramHostSection(accentColor: accentColor)
-                } else {
                 HStack(alignment: .center, spacing: 36) {
                     qrCode
                     VStack(alignment: .leading, spacing: 10) {
@@ -31777,7 +31755,6 @@ private struct AIOStreamsHostSheet: View {
                 ) {
                     aio.cycleNodeMemoryLimit()
                 }
-                }
 
                 if let previous = aio.previousRun, aio.phase == .stopped || previous.unexpected {
                     VStack(alignment: .leading, spacing: 4) {
@@ -31901,163 +31878,6 @@ private struct AIOStreamsHostSheet: View {
             ? L10n.string("tvos_settings_aiostreams_backed_up", fallback: "Configuration backed up")
             : L10n.string("tvos_settings_aiostreams_no_backup", fallback: "No backup yet"))
         if let warmUp = aio.lastWarmUp { parts.append(L10n.format("tvos_settings_aiostreams_warmup", fallback: "Warm-up: %@", warmUp)) }
-        return parts.joined(separator: " · ")
-    }
-}
-
-/// The built-in server test: StreamGram (Telegram) in Node.js in place of
-/// AIOStreams (`AIOStreamsHost.startStreamGram`). Its setup page is
-/// StreamGram's own, opened from a computer; Nuvio adds its addon once a
-/// Telegram account is connected there.
-private struct StreamGramHostSection: View {
-    let accentColor: Color
-
-    @ObservedObject private var aio = AIOStreamsHost.shared
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(alignment: .center, spacing: 36) {
-                qrCode
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(statusText)
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundColor(statusColor)
-                    if let page = aio.streamGramSetupURL {
-                        Text("StreamGram's setup page — open it in a browser on your computer. Set its password, your Telegram API ID and hash (my.telegram.org) and a TMDB Read Access Token, keep the server URL as it is, then connect Telegram with the QR code (Telegram on your phone → Settings → Devices → Link Desktop Device). Its channels and folders are chosen there too.")
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundColor(.white.opacity(0.65))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(page)
-                            .font(.system(size: 24, weight: .semibold, design: .monospaced))
-                            .foregroundColor(.white)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.5)
-                    }
-                    Text(details)
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundColor(.white.opacity(0.65))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            if let notice = aio.notice {
-                Text(notice)
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundColor(.yellow)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if aio.phase == .stopped {
-                SettingsActionRow(
-                    title: "Start StreamGram",
-                    subtitle: "The first start downloads StreamGram's newest release (about 16 MB). It then runs until Nuvio is closed.",
-                    value: "Start",
-                    accentColor: accentColor
-                ) {
-                    aio.start()
-                }
-            }
-
-            SettingsToggleRow(
-                title: L10n.string("tvos_settings_aiostreams_auto_start_title", fallback: "Start with Nuvio"),
-                subtitle: "Run StreamGram whenever Nuvio runs",
-                isOn: Binding(get: { aio.autoStart }, set: { aio.setAutoStart($0) }),
-                accentColor: accentColor
-            )
-
-            SettingsToggleRow(
-                title: "Fast decryption",
-                subtitle: "Telegram's data decrypted with the Apple TV's AES instead of JavaScript, from the next start of Nuvio."
-                    + (aio.streamGramDecryption.map { "\nMeasured: \($0)" } ?? ""),
-                isOn: Binding(get: { aio.streamGramFastDecryption }, set: { aio.setStreamGramFastDecryption($0) }),
-                accentColor: accentColor
-            )
-
-            SettingsToggleRow(
-                title: "Use the StreamGram Addon",
-                subtitle: aio.streamGramManifest == nil
-                    ? "Connect a Telegram account on the setup page and Nuvio adds the addon (on this Apple TV only)"
-                    : "Its streams and catalogs next to your add-ons, on this Apple TV only",
-                isOn: Binding(get: { aio.addonEnabled }, set: { aio.setAddonEnabled($0) }),
-                accentColor: accentColor
-            )
-
-            SettingsActionRow(
-                title: "Update StreamGram",
-                subtitle: "Looks for a newer StreamGram release on its GitHub at the next start of Nuvio, and installs it."
-                    + (aio.streamGramVersion.map { "\nInstalled: \($0)" } ?? ""),
-                value: aio.streamGramReinstall ? "Next start" : "Update",
-                accentColor: accentColor
-            ) {
-                aio.setStreamGramReinstall(!aio.streamGramReinstall)
-            }
-
-            SettingsActionRow(
-                title: L10n.string("tvos_settings_aiostreams_memory_limit_title", fallback: "Node.js memory limit"),
-                subtitle: "How far StreamGram's memory may grow before Node.js frees it, from the next start. By Apple TV: half of what tvOS allows Nuvio more when it starts (384–1024 MB)."
-                    + (aio.appliedNodeMemoryLimit.map { "\nNow: \($0) MB" } ?? ""),
-                value: aio.nodeMemoryLimit == 0
-                    ? L10n.string("tvos_settings_aiostreams_memory_by_apple_tv", fallback: "By Apple TV")
-                    : "\(aio.nodeMemoryLimit) MB",
-                accentColor: accentColor
-            ) {
-                aio.cycleNodeMemoryLimit()
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var qrCode: some View {
-        if let page = aio.streamGramSetupURL, let image = SettingsQRCode.image(for: page) {
-            Image(decorative: image, scale: 1, orientation: .up)
-                .interpolation(.none)
-                .resizable()
-                .frame(width: 220, height: 220)
-                .padding(12)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        } else {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.white.opacity(0.08))
-                .frame(width: 244, height: 244)
-                .overlay(ProgressView().opacity(aio.phase == .starting && aio.runKind == .streamGram ? 1 : 0))
-        }
-    }
-
-    private var statusText: String {
-        if let kind = aio.runKind, kind != .streamGram {
-            return "\(kind == .aio ? "AIOStreams" : "The Node.js test") runs now — StreamGram starts after Nuvio is restarted"
-        }
-        switch aio.phase {
-        case .stopped: return "Not running"
-        case .starting: return aio.installProgress ?? "Starting…"
-        case .running: return aio.streamGramManifest == nil ? "Running — connect Telegram on the setup page" : "Running"
-        case .notAnswering: return "Started, but not answering"
-        case .exited(let code): return "Node.js stopped (\(code)) — restart Nuvio to try again"
-        case .unavailable(let reason): return reason
-        }
-    }
-
-    private var statusColor: Color {
-        if let kind = aio.runKind, kind != .streamGram { return .white }
-        switch aio.phase {
-        case .running: return aio.streamGramManifest == nil ? .yellow : .green
-        case .starting, .stopped: return .white
-        default: return .red
-        }
-    }
-
-    private var details: String {
-        var parts: [String] = []
-        if let version = aio.streamGramVersion { parts.append("StreamGram \(version)") }
-        if aio.runKind == .streamGram {
-            if let seconds = aio.startupSeconds { parts.append(String(format: "Ready in %.1f s", seconds)) }
-            if let node = aio.nodeMemoryMB { parts.append("Node.js \(node) MB") }
-            if let app = aio.appMemoryMB { parts.append("Nuvio in total \(app) MB") }
-            parts.append(aio.streamGramManifest == nil
-                ? "No Telegram account yet"
-                : aio.streamGramAccounts > 1 ? "Addon added (the first of \(aio.streamGramAccounts) Telegram accounts)" : "Addon added")
-            if let decryption = aio.streamGramDecryption { parts.append("Decryption \(decryption)") }
-        }
         return parts.joined(separator: " · ")
     }
 }
