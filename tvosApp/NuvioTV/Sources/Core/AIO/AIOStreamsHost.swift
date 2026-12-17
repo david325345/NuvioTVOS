@@ -79,9 +79,9 @@ final class AIOStreamsHost: ObservableObject {
     nonisolated static let streamGramFastDecryptionKey = "nuvio.streamgram.fastDecryption"
     /// StreamGram is downloaded again at the next start (Update).
     private nonisolated static let streamGramReinstallKey = "nuvio.streamgram.reinstall"
-    /// StreamGram (github.com/ohadhaviv92/streamgram) built unchanged by the
-    /// fork's workflow build-streamgram.yml.
-    nonisolated static let streamGramSource = "https://github.com/david325345/NuvioTVOS/releases/download/streamgram/streamgram.tar.gz"
+    /// StreamGram (github.com/ohadhaviv92/streamgram) as it releases it: the
+    /// portable package of its newest GitHub release (streamgram-bootstrap.mjs).
+    nonisolated static let streamGramSource = "github:ohadhaviv92/streamgram"
 
     enum BuiltInServer: String, CaseIterable {
         case aioStreams = "aiostreams"

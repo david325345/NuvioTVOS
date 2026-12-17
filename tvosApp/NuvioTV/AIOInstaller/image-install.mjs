@@ -19,7 +19,7 @@
 // says which one is current, the previous one and one waiting for the next
 // start (an update).
 //
-// CLI (tests): node image-install.mjs --source <image or package> --home <dir> --shims <dir> [--tag <tag>]
+// CLI (tests): node image-install.mjs --source <image or package> --home <dir> --shims <dir> [--tag <tag>] [--sha256 <hex>]
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -571,8 +571,9 @@ async function download(body, total, extractor, decompress, onProgress) {
 /**
  * Installs one version from the source into its own folder of `home`
  * (nothing is switched: the caller decides). Returns { name, tag }.
+ * `sha256` (a package's, hex): the download must match it, or nothing is installed.
  */
-export async function install({ source, tag, home, shimsDir, log = () => {}, onProgress }) {
+export async function install({ source, tag, home, shimsDir, sha256, log = () => {}, onProgress }) {
   const started = Date.now();
   const parsed = parseSource(source);
   fs.mkdirSync(home, { recursive: true });
@@ -630,6 +631,9 @@ export async function install({ source, tag, home, shimsDir, log = () => {}, onP
         body = fs.createReadStream(parsed.file);
       }
       const fetched = await download(body, total, extractor, zlib.createGunzip(), onProgress);
+      if (sha256 && fetched.sha256 !== String(sha256).toLowerCase()) {
+        throw new Error(`the package's SHA-256 is ${fetched.sha256.slice(0, 12)}…, not ${String(sha256).slice(0, 12)}… as its release says`);
+      }
       if (extractor.links.size) log(`${extractor.links.size} symlinks in the package were left out`);
       let own = {};
       try { own = JSON.parse(fs.readFileSync(path.join(stage, 'nuvio-package.json'), 'utf8')); } catch {}
@@ -671,6 +675,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
   const log = (text) => console.log(`[install] ${text}`);
   const tag = options.tag || (await latestVersion(options.source)).tag;
-  const result = await install({ source: options.source, tag, home: options.home, shimsDir: options.shims, log });
+  const result = await install({ source: options.source, tag, home: options.home, shimsDir: options.shims, sha256: options.sha256, log });
   console.log(JSON.stringify(result));
 }
