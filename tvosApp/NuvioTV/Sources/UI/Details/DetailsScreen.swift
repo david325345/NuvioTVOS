@@ -13847,6 +13847,12 @@ private struct TvStreamPickerOverlay: View {
     /// Bumped to scroll the restored row back into view when its id has not
     /// changed since the last restore.
     @State private var sourceFocusScrollRequest = 0
+    /// Where the list is scrolled to, kept by row once it has scrolled. Sources that arrive late
+    /// go in above the rows on screen; kept by offset, the list would slide the viewer's card
+    /// down, at its top out of view, and the focus engine would move the focus to another card.
+    @State private var listScrollPosition = ScrollPosition(idType: String.self)
+    @State private var listIsAtTop = true
+    @State private var listGeometry = StreamListGeometry()
     @State private var pickerProfileID: String?
     @State private var lastPlayedSourceMatch: LastManualSourceStore.Match?
     @State private var lastPlayedSourceStream: NuvioStream?
@@ -14229,6 +14235,8 @@ private struct TvStreamPickerOverlay: View {
     }
 
     private func select(_ stream: NuvioStream, player: ExternalPlayer?) {
+        // The list just put another stream under the focus: this Select was meant for the one before.
+        guard !listGeometry.ignoresSelect() else { return }
         guard let reason = stream.unavailabilityReason else {
             let hasDebrid = DebridResolver(store: ProfileSettings.current).isEnabled
             let hasP2P = TorrentSettings.isEnabled()
@@ -14245,6 +14253,9 @@ private struct TvStreamPickerOverlay: View {
 
     /// Rebuilds the cached list only when derivation inputs actually change.
     private func refreshDisplayedStreamsIfNeeded() {
+        let placement = focusedRowPlacement()
+        var replacement: String?
+        defer { keepFocusedRow(placement, replacedBy: replacement) }
         let key = listCacheKey
         guard key != displayedStreamsCacheKey else {
             refreshLastPlayedSourceMatch(in: displayedStreams, rowFocusIDs: displayedStreamRowFocusIDs)
@@ -14312,7 +14323,7 @@ private struct TvStreamPickerOverlay: View {
         )
         refreshUsenetRows()
         let rowIDs = activeSourceRowFocusIDs
-        keepFocusInPlace(ifIncomplete: focusedBefore, wasAt: focusedIndexBefore, in: rowIDs)
+        replacement = keepFocusInPlace(ifIncomplete: focusedBefore, wasAt: focusedIndexBefore, in: rowIDs)
         // Keep the row the viewer is on inside the rendered page. While focus
         // is in flight after a rebuild, that is the row that last held it.
         let focusedIndex = focusedItem.flatMap { id in rowIDs.firstIndex(of: id) }
@@ -14323,7 +14334,7 @@ private struct TvStreamPickerOverlay: View {
     /// A release the availability check finds incomplete while it's focused goes last; the
     /// focus stays where it was, on the stream that moves up into its place, instead of going
     /// down the list with it.
-    private func keepFocusInPlace(ifIncomplete focused: String?, wasAt oldIndex: Int?, in rowIDs: [String]) {
+    private func keepFocusInPlace(ifIncomplete focused: String?, wasAt oldIndex: Int?, in rowIDs: [String]) -> String? {
         let rows = activeSourceRowsWithFocusIDs
         guard let replacement = StreamPickerListBuilder.rowTakingPlace(
             of: focused,
@@ -14332,9 +14343,42 @@ private struct TvStreamPickerOverlay: View {
             isIncomplete: { id in
                 rows.first(where: { $0.focusID == id }).map { UsenetAvailabilityChecker.shared.isIncomplete($0.stream) } ?? false
             }
-        ) else { return }
+        ) else { return nil }
         lastFocusedSourceRowID = replacement
         grabFocus(replacement, attempt: 0)
+        return replacement
+    }
+
+    /// The focused row, the rows above it and where it is on screen, before the list is rebuilt.
+    private func focusedRowPlacement() -> StreamListFocusPlacement? {
+        guard let id = focusedItem, let frame = listGeometry.rowFrames[id] else { return nil }
+        let rowIDs = activeSourceRowFocusIDs
+        guard let index = rowIDs.firstIndex(of: id) else { return nil }
+        return StreamListFocusPlacement(rowID: id, rowIDsAbove: Array(rowIDs[..<index]), frame: frame)
+    }
+
+    /// After the list is rebuilt: when sources went in above the focused row, or another
+    /// stream took its place, keep it where it was on screen. A Select right after another
+    /// stream came under the focus would play one the viewer did not see.
+    private func keepFocusedRow(_ placement: StreamListFocusPlacement?, replacedBy replacement: String?) {
+        guard let placement else {
+            // Not on a source (on the add-on chips, say) and at its top, the list keeps its top in
+            // view, new first sources included, instead of the row it last scrolled to.
+            if listIsAtTop, listScrollPosition.viewID != nil {
+                listScrollPosition = ScrollPosition(idType: String.self)
+            }
+            return
+        }
+        let rowID = replacement ?? placement.rowID
+        let rowIDs = activeSourceRowFocusIDs
+        guard let index = rowIDs.firstIndex(of: rowID) else { return }
+        if replacement != nil {
+            listGeometry.ignoreSelect()
+        } else if rowIDs[..<index].elementsEqual(placement.rowIDsAbove) {
+            return
+        }
+        let anchor = listGeometry.hold(rowID, at: placement.frame.minY, height: placement.frame.height)
+        listScrollPosition.scrollTo(id: rowID, anchor: anchor)
     }
 
     private func refreshLastPlayedSourceMatch(in streams: [NuvioStream], rowFocusIDs: [String]) {
@@ -14951,6 +14995,15 @@ private struct TvStreamPickerOverlay: View {
                                     .equatable()
                                 }
                                 .id(rowFocusID)
+                                .onGeometryChange(for: CGRect.self) { proxy in
+                                    proxy.frame(in: .scrollView)
+                                } action: { frame in
+                                    listGeometry.rowFrames[rowFocusID] = frame
+                                    if let anchor = listGeometry.correction(for: rowFocusID, at: frame, focused: focusedItem) {
+                                        listScrollPosition.scrollTo(id: rowFocusID, anchor: anchor)
+                                    }
+                                }
+                                .onDisappear { listGeometry.rowFrames[rowFocusID] = nil }
                                 .onAppear {
                                     if let index = rowsToShow.firstIndex(where: { $0.id == row.id }),
                                        index >= rowsToShow.count - 4, hasMore {
@@ -14987,7 +15040,19 @@ private struct TvStreamPickerOverlay: View {
                                 .padding(.bottom, 12)
                             }
                         }
+                        .scrollTargetLayout()
                         .padding(style.metrics.panelPadding)
+                    }
+                    .scrollPosition($listScrollPosition)
+                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                        geometry.containerSize.height
+                    } action: { _, height in
+                        listGeometry.visibleHeight = height
+                    }
+                    .onScrollGeometryChange(for: Bool.self) { geometry in
+                        geometry.contentOffset.y <= -geometry.contentInsets.top + 1
+                    } action: { _, atTop in
+                        listIsAtTop = atTop
                     }
                     .focusSection()
                     .onAppear {
@@ -15212,6 +15277,7 @@ private struct TvStreamPickerOverlay: View {
                     visibleStreamLimit = max(visibleStreamLimit, index + 1)
                     restoredSourceFocusID = last
                     sourceFocusScrollRequest &+= 1
+                    listGeometry.ignoreSelect()
                     // The row may be far down a lazy list now. Scroll to it
                     // first, and ask for focus once it has had time to render.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
@@ -15773,6 +15839,73 @@ private struct TvStreamCardPlayWithMenu: ViewModifier {
             content
         }
     }
+}
+
+/// Where the stream list's rendered rows are on screen, and what keeps the focused one in
+/// place. It changes on every scroll frame and nothing is drawn from it, so it is kept outside
+/// SwiftUI state, like `TvStreamCardActions`.
+@MainActor
+final class StreamListGeometry {
+    /// How long a Select is ignored after the list put another stream under the focus.
+    static let selectPause: TimeInterval = 0.5
+    /// How long the focused row is kept where it was after sources went in above it. Rows not
+    /// drawn yet are laid out at an estimated height, and drawing them moves the row once more.
+    static let holdDuration: TimeInterval = 0.5
+
+    struct HeldRow: Equatable {
+        let rowID: String
+        let minY: CGFloat
+        let until: Date
+    }
+
+    /// Each rendered row's frame in the list's visible area, by row focus ID.
+    var rowFrames: [String: CGRect] = [:]
+    var visibleHeight: CGFloat = 0
+    private(set) var held: HeldRow?
+    private var selectIgnoredUntil = Date.distantPast
+
+    /// Keeps `rowID` with its top at `minY`, inside the visible area, for a moment; the anchor
+    /// that puts it there.
+    func hold(_ rowID: String, at minY: CGFloat, height: CGFloat, now: Date = Date()) -> UnitPoint {
+        let top = min(max(minY, 0), max(visibleHeight - height, 0))
+        held = HeldRow(rowID: rowID, minY: top, until: now.addingTimeInterval(Self.holdDuration))
+        return Self.anchor(placingRowAt: top, height: height, in: visibleHeight)
+    }
+
+    /// The anchor that puts the held row back, when it has moved. None once the viewer moved
+    /// the focus or the moment is over.
+    func correction(for rowID: String, at frame: CGRect, focused: String?, now: Date = Date()) -> UnitPoint? {
+        guard let held else { return nil }
+        guard held.rowID == focused, now < held.until else {
+            self.held = nil
+            return nil
+        }
+        guard held.rowID == rowID, abs(frame.minY - held.minY) > 0.5 else { return nil }
+        return Self.anchor(placingRowAt: held.minY, height: frame.height, in: visibleHeight)
+    }
+
+    func ignoreSelect(now: Date = Date()) {
+        selectIgnoredUntil = now.addingTimeInterval(Self.selectPause)
+    }
+
+    func ignoresSelect(now: Date = Date()) -> Bool {
+        now < selectIgnoredUntil
+    }
+
+    /// The scroll view lines the anchor point of a row up with the same point of its visible
+    /// area. This is the one that leaves the row's top at `minY`.
+    static func anchor(placingRowAt minY: CGFloat, height: CGFloat, in visibleHeight: CGFloat) -> UnitPoint {
+        let room = visibleHeight - height
+        guard room > 0 else { return .top }
+        return UnitPoint(x: 0.5, y: min(max(minY / room, 0), 1))
+    }
+}
+
+private struct StreamListFocusPlacement {
+    let rowID: String
+    let rowIDsAbove: [String]
+    /// In the list's visible area.
+    let frame: CGRect
 }
 
 /// The stream list's `select`, kept current by the list (see `TvStreamCard`'s `==`).
