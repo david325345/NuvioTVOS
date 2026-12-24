@@ -141,6 +141,39 @@ func worseCopy(of sound: [Float], in file: URL) throws -> SHSignature {
     return try signature(of: try samples(of: file))
 }
 
+/// What the page shows: every anime of the collection without the signatures.
+func writeIndex() throws {
+    let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
+    var entries: [Object] = []
+    for file in files {
+        guard let whole = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? Object, whole["format"] as? Int == 2,
+              let anime = whole["anime"] as? Object, let kept = whole["sounds"] as? Object, let id = number("MAL", of: anime) else { continue }
+        var songs: [Object] = []
+        for theme in anime["themes"] as? [Object] ?? [] {
+            for entry in theme["entries"] as? [Object] ?? [] {
+                let videos = (entry["videos"] as? Object)?["nodes"] as? [Object] ?? []
+                guard let audio = videos.lazy.compactMap({ ($0["audio"] as? Object)?["id"] as? Int }).first, let sound = kept["\(audio)"] as? Object else { continue }
+                songs.append([
+                    "slug": theme["slug"] ?? "", "version": entry["version"] ?? 1, "episodes": entry["episodes"] ?? NSNull(),
+                    "group": (theme["group"] as? Object)?["name"] ?? NSNull(), "seconds": sound["seconds"] ?? 0,
+                    "song": ((theme["song"] as? Object)?["title"] as? Object)?["romaji"] ?? NSNull(),
+                    "bytes": (sound["signature"] as? String)?.count ?? 0
+                ])
+            }
+        }
+        let title = anime["title"] as? Object
+        entries.append([
+            "mal": id, "anilist": number("ANILIST", of: anime) as Any? ?? NSNull(), "anidb": number("ANIDB", of: anime) as Any? ?? NSNull(),
+            "title": title?["romaji"] ?? "?", "english": title?["english"] ?? NSNull(), "native": title?["native"] ?? NSNull(),
+            "synonyms": (anime["synonyms"] as? [Object] ?? []).compactMap { $0["text"] as? String },
+            "year": anime["year"] ?? NSNull(), "season": anime["season"] ?? NSNull(), "songs": songs
+        ])
+    }
+    entries.sort { ($0["year"] as? Int ?? 0, $1["mal"] as? Int ?? 0) > ($1["year"] as? Int ?? 0, $0["mal"] as? Int ?? 0) }
+    try JSONSerialization.data(withJSONObject: entries, options: [.sortedKeys, .withoutEscapingSlashes])
+        .write(to: folder.deletingLastPathComponent().appendingPathComponent("index.json"), options: .atomic)
+}
+
 // MARK: The run
 
 var failures = 0, downloads = 0, made: [(name: String, signature: SHSignature, copy: SHSignature?)] = []
@@ -188,6 +221,7 @@ for start in stride(from: 0, to: ids.count, by: 20) {
         try JSONSerialization.data(withJSONObject: whole, options: [.sortedKeys, .withoutEscapingSlashes]).write(to: file, options: .atomic)
     }
 }
+try writeIndex()
 print("\(made.count) fingerprints made, \(failures) failed")
 
 if checks {
