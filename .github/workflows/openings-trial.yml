@@ -1,0 +1,28 @@
+name: Openings trial (fork)
+
+on:
+  push:
+    branches: [openings-trial]
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: sw_vers && swiftc -O make-fingerprints.swift -o make-fingerprints
+      - name: Make 20 fingerprints and recognize worse copies of them
+        run: |
+          set -o pipefail
+          ./make-fingerprints out --first-opening --check --most 20 63712 16498 52991 5114 1535 21 20 38000 40748 44511 50265 30276 31964 11061 9253 1575 1 30 37521 22319 | tee log.txt
+      - name: The fingerprints, for one day
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fingerprints
+          path: out/data
+          retention-days: 1
