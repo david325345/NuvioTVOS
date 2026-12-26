@@ -49,7 +49,7 @@ struct DownloadItem: Codable, Identifiable, Equatable, Sendable {
     /// Comes through the viewer's debrid service, which is asked for the link when it begins, or
     /// else from other people (P2P).
     var torrent: Torrent?
-    /// Nuvio downloads it itself, not tvOS: only while it is open and the Apple TV is awake.
+    /// Nuvio downloads it itself, not tvOS: only while Nuvio runs (`mayRun`).
     var inApp: Bool?
 
     struct Torrent: Codable, Equatable, Sendable {
@@ -86,6 +86,11 @@ struct DownloadItem: Codable, Identifiable, Equatable, Sendable {
         if torrent != nil { return .torrent }
         return link.flatMap(URL.init(string:)).flatMap(UsenetStreamSpec.init(url:)) == nil ? nil : .usenet
     }
+    /// One with an engine of its own can use the moments tvOS gives Nuvio while the Apple TV sleeps.
+    /// A link of Nuvio's own server can't: nothing starts that server then.
+    var goesOnInSleep: Bool { state == .downloading && inAppKind != nil }
+    /// `isWoken`: in such a moment.
+    func mayRun(isInFront: Bool, isWoken: Bool) -> Bool { !needsNuvio || isInFront || (isWoken && inAppKind != nil) }
     /// A recording has to go on while the programme does.
     var canPause: Bool { state == .downloading && recording == nil }
     var isOnNAS: Bool { state == .done && nas != nil }

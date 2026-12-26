@@ -2,8 +2,9 @@ import Foundation
 
 /// Downloads what tvOS can't fetch by itself: a release on Usenet, and a torrent without debrid.
 ///
-/// Nuvio does it here, so it goes on only while Nuvio is open and the Apple TV is awake. It stops
-/// with Nuvio and goes on from the same place the next time (`DownloadManager.cameToFront`).
+/// Nuvio does it here, so it goes on only while Nuvio is open, and for the moments tvOS wakes it
+/// while the Apple TV sleeps (`SleepDownloads`). It stops with Nuvio and goes on from the same place
+/// the next time.
 enum InAppDownload {
     /// What is downloaded one after another: a Usenet account allows only so many connections,
     /// and a torrent takes a lot of memory. Playing one of the kind goes first.

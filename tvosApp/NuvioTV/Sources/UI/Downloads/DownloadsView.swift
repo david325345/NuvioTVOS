@@ -148,7 +148,7 @@ struct DownloadsView: View {
             .frame(maxWidth: 980)
             Text(L10n.string(
                 "downloads_in_app_text",
-                fallback: "Usenet and torrents over P2P download only while Nuvio is open and the Apple TV is awake. They go on when you open Nuvio again."
+                fallback: "Usenet and torrents over P2P download at full speed while Nuvio is open. While it is closed or the Apple TV sleeps, they download in parts, whenever tvOS gives Nuvio a moment."
             ))
             .font(.appFont(size: 26))
             .foregroundColor(.white.opacity(0.65))
@@ -171,7 +171,7 @@ struct DownloadsView: View {
         guard manager.items.contains(where: { $0.needsNuvio && ($0.state == .downloading || $0.state == .paused) }) else { return storage }
         return L10n.string(
             "downloads_in_app_text",
-            fallback: "Usenet and torrents over P2P download only while Nuvio is open and the Apple TV is awake. They go on when you open Nuvio again."
+            fallback: "Usenet and torrents over P2P download at full speed while Nuvio is open. While it is closed or the Apple TV sleeps, they download in parts, whenever tvOS gives Nuvio a moment."
         ) + "\n" + storage
     }
 
@@ -319,7 +319,11 @@ private struct DownloadRow: View {
                     if item.recording != nil {
                         badge("IPTV", systemImage: "tv")
                     } else if item.needsNuvio, item.state == .downloading || item.state == .paused {
-                        badge(L10n.string("downloads_while_open", fallback: "While Nuvio is open"), systemImage: "eye")
+                        if item.inAppKind == nil {
+                            badge(L10n.string("downloads_while_open", fallback: "While Nuvio is open"), systemImage: "eye")
+                        } else {
+                            badge(L10n.string("downloads_in_parts", fallback: "In parts while asleep"), systemImage: "moon.zzz")
+                        }
                     }
                 }
                 if !line.isEmpty {

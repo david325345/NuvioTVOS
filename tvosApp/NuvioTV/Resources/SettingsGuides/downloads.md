@@ -2,14 +2,16 @@
 
 Where: Downloads in the navigation (Settings › Appearance › Sidebar › [Downloads](setting:nav_downloads), on by default). Movies, episodes and TV programs saved on the Apple TV, to watch later without waiting for a source.
 
-tvOS does the downloading, not Nuvio. So a download goes on when you close Nuvio, open another app or put the Apple TV to sleep. **Usenet and torrents over P2P are the exception:** tvOS can't fetch those, so Nuvio does it itself, only while it is open (below).
+tvOS does the downloading, not Nuvio. So a download goes on when you close Nuvio, open another app or put the Apple TV to sleep. **Usenet and torrents over P2P are the exception:** tvOS can't fetch those, so Nuvio does it itself, at full speed only while it is open (below).
 
 **Not a place to keep things for years:** tvOS may delete the files by itself when the Apple TV runs out of space and Nuvio is closed. What should stay, save to a NAS (below).
 
 ## Download a movie or an episode
 1. Open the title and its list of sources.
 2. **Hold** Select on a source.
-3. Choose **Download**, or **Download to NAS** when you have set one up.
+3. Choose **Download**, or **Download to NAS** when you have set one up. The line above them says how it goes while the Apple TV sleeps:
+   - **Goes on in sleep, saved to the Apple TV or NAS**: direct links and torrents from debrid. You can put the Apple TV to sleep right away.
+   - **Downloads in parts while the Apple TV sleeps**: Usenet and P2P. Better leave Nuvio open (below).
 
 ![A source's menu with Download and Download to NAS](images/downloads-menu.jpg)
 
@@ -19,23 +21,37 @@ Each episode is downloaded on its own; there's no button for a whole season. The
 | Source | Download | With Nuvio closed or the Apple TV asleep |
 |---|---|---|
 | Direct links from add-ons and plugins, also those of an add-on with its own debrid key | Yes | Goes on |
-| Sources from the built-in AIOStreams | Yes | Goes on when a real link is behind them |
+| Sources from the built-in AIOStreams | Yes | Goes on when a real link is behind them, otherwise only while Nuvio is open |
 | Torrents your debrid service has ready (Real-Debrid, Premiumize or TorBox set up in Nuvio) | Yes | Goes on |
-| Torrents over P2P, with P2P turned on in Nuvio | Yes | **Waits** |
-| Usenet | Yes | **Waits** |
+| Torrents over P2P, with P2P turned on in Nuvio | Yes | **In parts** (below) |
+| Usenet | Yes | **In parts** (below) |
 | HLS playlists (.m3u8) | No | |
 
 With both debrid and P2P set up, a torrent comes from debrid, and over P2P only when the service doesn't have it ready.
 
 When a source can't be downloaded, its menu says why, such as **No Download: HLS** or **No Download: Torrent (needs debrid or P2P)**. How to set up either is in the guide Debrid services and P2P torrents.
 
-### Usenet and P2P: only while Nuvio is open
-The menu of such a source says **Only while Nuvio is open and the Apple TV is awake**, and in Downloads it has the label **While Nuvio is open**.
+### Usenet and P2P: best with Nuvio open
+The menu of such a source says **Downloads in parts while the Apple TV sleeps**, and in Downloads it has the label **In parts while asleep**.
 
-![A Usenet source's menu: Only while Nuvio is open and the Apple TV is awake](images/downloads-in-app.jpg)
+![A Usenet source's menu: Downloads in parts while the Apple TV sleeps](images/downloads-in-app.jpg)
 
-- Leave Nuvio on the screen until it's done. You can look around in it or play something meanwhile.
-- When you close Nuvio or the Apple TV falls asleep, the download stops. It **goes on from the same place** when you open Nuvio again; there's nothing to press.
+| Nuvio and the Apple TV | What the download does |
+|---|---|
+| Nuvio is open | Runs at full speed. You can look around in Nuvio or play something meanwhile. |
+| Nuvio is closed, or the Apple TV sleeps | Runs **in parts**: it stops, tvOS wakes Nuvio from time to time for a moment, and another part comes. |
+| You open Nuvio again | **Goes on from the same place**, there's nothing to press. |
+
+**How big the parts are:** tvOS decides when it wakes Nuvio and for how long, and nobody can set it. In a test on an Apple TV 4K it was twice in 45 minutes, for about a minute each time. How much comes in such a minute depends on your line and provider: about 1.5 GB at 25 MB/s, about 120 MB at 2 MB/s.
+
+- **For tonight:** leave Nuvio open until the download is done.
+- **For tomorrow:** start it, put the Apple TV to sleep and look in the morning. It may be done, or only further on.
+- P2P gets less out of such a moment: it has to connect to people first.
+- Leave Nuvio with the TV button. If you swipe it away in the app switcher, tvOS may not wake it until you open it again.
+- tvOS Settings › General › Background App Refresh has to be on.
+- When you need it done while the Apple TV sleeps, pick a direct link or a torrent your debrid service has ready. Those go on all the time.
+
+Also good to know:
 - Only the video is saved. Subtitle files posted beside a Usenet release are not.
 - P2P shares pieces with other people while it downloads, as it does while you watch.
 - One Usenet download and one P2P download run at a time. The others wait for their turn.
@@ -53,7 +69,7 @@ The menu of such a source says **Only while Nuvio is open and the Apple TV is aw
 | 4. Progress | What is running now: how many, how far and how fast. |
 | 5. Circle with a dot | A TV program that is being recorded. |
 | 6. Clock | A TV program that will be recorded later. |
-| 7. Arrow down | A download on its way. The label **While Nuvio is open** marks Usenet and P2P. |
+| 7. Arrow down | A download on its way. The label **In parts while asleep** marks Usenet and P2P. |
 | 8. Play | It's here. **NAS** in the line below the name means the file is on the NAS. |
 
 - Select a finished download to play it. Your position is kept, as with any other title.
@@ -74,7 +90,7 @@ Select **Speed Limit** at the top of Downloads and pick from 20 to 1 MB/s, or **
 ![Downloads: the speed limit's choices](images/downloads-limit.jpg)
 
 - The limit is for all downloads together: two running at 10 MB/s get 5 MB/s each.
-- It applies at once, also to downloads on their way, and stays in force with Nuvio closed.
+- It applies at once, also to downloads on their way, and stays in force with Nuvio closed. For Usenet at night pick **No Limit**, so that the short moments are used.
 - 1 MB/s is 8 Mbit/s, the unit internet providers use.
 - P2P, recordings and what is sent to a NAS aren't limited. To slow a P2P download down, pause it.
 
@@ -143,7 +159,7 @@ In English, from anywhere in Nuvio: "open downloads", "pause downloads", "resume
 - **No Download in the menu, or a gray "No Download"**: that source can't be downloaded; see the table above. Pick another one.
 - **"The server refused the link"** or **"The link did not return a video file"**: the link is no longer valid. Open the title and download it again.
 - **"Your debrid service doesn't have this torrent ready"**: pick another source. Downloads work only with torrents the service already has.
-- **A Usenet or P2P download stands still**: it goes on only while Nuvio is open, one of each kind at a time. The line below its name says what it waits for.
+- **A Usenet or P2P download stands still**: with Nuvio open, one of each kind runs at a time, and the line below its name says what it waits for. While the Apple TV sleeps it comes in parts, with long breaks between them.
 - **"Nobody is sharing this torrent now"**: nothing came for 10 minutes. Pick a source with more people sharing it.
 - **"Not enough free space on the Apple TV"**: delete something in Downloads. Downloads on their way and planned recordings count too.
 - **"Deleted by the Apple TV to free up space"**: tvOS needed the room. Download it again, or save it to a NAS next time.
