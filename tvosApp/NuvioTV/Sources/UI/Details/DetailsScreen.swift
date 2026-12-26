@@ -16730,9 +16730,9 @@ private struct TvStreamCardPlayWithMenu: ViewModifier {
         } else if let onSelectPlayer {
             content.contextMenu {
                 if downloadWay == .inApp {
-                    Section(L10n.string("downloads_in_app_only", fallback: "Only while Nuvio is open and the Apple TV is awake")) { downloads }
+                    Section(L10n.string("downloads_in_app_only", fallback: "Downloads in parts while the Apple TV sleeps")) { downloads }
                 } else if downloadWay != nil {
-                    downloads
+                    Section(goesOn) { downloads }
                 } else if let obstacle {
                     Button {} label: { Label(obstacle, systemImage: "arrow.down.circle") }.disabled(true)
                 }
@@ -16766,6 +16766,13 @@ private struct TvStreamCardPlayWithMenu: ViewModifier {
 }
 
 private extension TvStreamCardPlayWithMenu {
+    var goesOn: String {
+        guard let nas = DownloadManager.shared.nas else {
+            return L10n.string("downloads_goes_on", fallback: "Goes on in sleep, saved to the Apple TV")
+        }
+        return L10n.format("downloads_goes_on_nas", fallback: "Goes on in sleep, saved to the Apple TV or %@", nas.title)
+    }
+
     @ViewBuilder
     var downloads: some View {
         Button {

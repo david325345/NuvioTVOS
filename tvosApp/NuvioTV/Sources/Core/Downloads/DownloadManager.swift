@@ -54,6 +54,8 @@ final class DownloadManager: ObservableObject {
     /// The last one of a kind that was stopped: until it has ended, its engine has the files and connections.
     private var ending: [InAppDownload.Kind: Task<Void, Never>] = [:]
     private var isInFront = false
+    /// tvOS has given Nuvio a moment while the Apple TV sleeps (`SleepDownloads`).
+    private var isWoken = false
     private var observers: Set<AnyCancellable> = []
     private var noteTask: Task<Void, Never>?
     private var samples: [String: (date: Date, bytes: Int64)] = [:]
@@ -212,7 +214,7 @@ final class DownloadManager: ObservableObject {
         save()
         begin(item.id)
         show(way == .inApp
-            ? Self.startedInApp(meta.name)
+            ? Self.startedInApp(item)
             : L10n.format("downloads_added", fallback: "Downloading %@", meta.name))
     }
 
@@ -816,8 +818,10 @@ final class DownloadManager: ObservableObject {
 
     // MARK: What Nuvio downloads itself
 
-    private static func startedInApp(_ name: String) -> String {
-        L10n.format("downloads_added_in_app", fallback: "Downloading %@ while Nuvio is open", name)
+    private static func startedInApp(_ item: DownloadItem) -> String {
+        item.inAppKind == nil
+            ? L10n.format("downloads_added_in_app", fallback: "Downloading %@ while Nuvio is open", item.meta.name)
+            : L10n.format("downloads_added_in_parts", fallback: "Downloading %@, in parts while the Apple TV sleeps", item.meta.name)
     }
 
     /// Whether Nuvio can do what tvOS can't: read what its own server passes on, or, as playback
@@ -832,7 +836,7 @@ final class DownloadManager: ObservableObject {
         }
         items[index].inApp = true
         save()
-        show(Self.startedInApp(items[index].meta.name))
+        show(Self.startedInApp(items[index]))
         return true
     }
 
@@ -861,16 +865,38 @@ final class DownloadManager: ObservableObject {
     private func leftFront() {
         guard isInFront else { return }
         isInFront = false
+        stopWhatMayNotRun()
+        SleepDownloads.ask()
+    }
+
+    /// Something that tvOS may wake Nuvio for.
+    var hasWorkForSleep: Bool { items.contains(where: \.goesOnInSleep) }
+
+    func wokeInSleep() {
+        isWoken = true
+        runInApp()
+    }
+
+    /// Ends once all is put away.
+    func sleepsAgain() async {
+        isWoken = false
+        await stopWhatMayNotRun()?.value
+    }
+
+    private func mayRun(_ item: DownloadItem) -> Bool { item.mayRun(isInFront: isInFront, isWoken: isWoken) }
+
+    @discardableResult
+    private func stopWhatMayNotRun() -> Task<Void, Never>? {
         shareLimit()
-        let running = items.filter { $0.needsNuvio && $0.state == .downloading }
-        guard !running.isEmpty else { return }
+        let running = items.filter { $0.state == .downloading && !mayRun($0) }
+        guard !running.isEmpty else { return nil }
         var time = UIBackgroundTaskIdentifier.invalid
         func end() {
             UIApplication.shared.endBackgroundTask(time)
             time = .invalid
         }
         time = UIApplication.shared.beginBackgroundTask { end() }
-        Task {
+        return Task {
             running.forEach { forget($0.id) }
             for stopping in running.map(putAway) { await stopping.value }
             save()
@@ -906,7 +932,7 @@ final class DownloadManager: ObservableObject {
                 reasons[item.id] = isPlaying.contains(kind)
                     ? L10n.string("downloads_waits_playing", fallback: "Goes on after the video that is playing")
                     : L10n.string("downloads_waits_turn", fallback: "Waits for the download before it")
-            } else if isInFront {
+            } else if mayRun(item) {
                 busy.insert(kind)
                 run(item, kind)
             }
@@ -942,7 +968,7 @@ final class DownloadManager: ObservableObject {
                 }
                 self?.endedInApp(id, name, file)
             } catch {
-                // Else it was taken back: by the viewer, or until Nuvio is in front again.
+                // Else it was taken back: by the viewer, or until Nuvio may go on.
                 if !Task.isCancelled { self?.endedInApp(id, error) }
             }
         }
@@ -969,7 +995,7 @@ final class DownloadManager: ObservableObject {
     /// up with its programme. So is a torrent: its engine can't be told a limit.
     private var share: Int64 {
         let running = items.filter {
-            $0.state == .downloading && $0.recording == nil && $0.inAppKind != .torrent && holdups[$0.id] == nil && (isInFront || !$0.needsNuvio)
+            $0.state == .downloading && $0.recording == nil && $0.inAppKind != .torrent && holdups[$0.id] == nil && mayRun($0)
         }
         return speedLimit > 0 ? max(1, speedLimit / Int64(max(1, running.count))) : 0
     }
