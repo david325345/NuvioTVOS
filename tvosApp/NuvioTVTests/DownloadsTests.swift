@@ -24,7 +24,7 @@ final class DownloadsTests: XCTestCase {
         }
         XCTAssertNil(obstacle("https://example.com/film.mkv"))
         XCTAssertEqual(obstacle("https://example.com/live/index.m3u8"), "No Download: HLS")
-        XCTAssertEqual(obstacle("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"), "No Download: Torrent (needs debrid)")
+        XCTAssertEqual(obstacle("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"), "No Download: Torrent (needs debrid or P2P)")
     }
 
     func testATorrentComesThroughDebrid() async throws {
