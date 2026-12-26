@@ -48,3 +48,7 @@ Local pin of [FFmpegBuild 4.2.2](https://github.com/superuser404notfound/FFmpegB
 Keep the AetherEngine patch surface minimal so rebases stay manageable.
 
 The Nuvio host enables TrueHD Atmos and DTS:X spatial rendering by default on tvOS 26+ using the user's chosen `SpatialSpeakerLayout` (default `9.1.6`, delivering multichannel 24-bit LPCM for direct routes such as AirPods Pro and HDMI, and APAC over AirPlay), and defaults `AudioShaping.binaural` headphone virtualization to `Headphones Only`. LibTrueHD remains pinned to 3.2.0. DTS:X standard-presentation heights come from FFmpegBuild's patched `dca` decoder; object presentations continue to use the ordinary audio bridge. Spatial rendering requires tvOS 26 or later and a supported 48 kHz VOD source. TrueHD uses the source's channel presentation split into a speaker bed. The engine retains its ordinary audio bridge for other content, including ordinary DTS-HD MA.
+
+## LibTorrent (libtorrent 2.1.3, built here)
+
+The P2P engine: libtorrent 2.1.3 with Nuvio's own Objective-C front `TorrentEngine`, as a static library for the Apple TV and its simulator. Sources of the front, the build scripts with pinned checksums, licenses and the settings worth knowing are in [`LibTorrent/engine`](LibTorrent/engine/README.md).
