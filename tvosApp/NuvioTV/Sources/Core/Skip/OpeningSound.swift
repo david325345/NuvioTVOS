@@ -50,9 +50,10 @@ enum OpeningSound {
     /// An opening that may be shorter here is skipped as it is heard. In between, more of it is loaded.
     static let betweenSkips: TimeInterval = 2
 
-    /// On unless turned off.
+    /// On unless turned off, by its own switch or by Skip Intro, which looks nothing up when it is off.
     static func isEnabled(in settings: UserDefaults) -> Bool {
-        settings.object(forKey: SettingsKey.openingBySound) as? Bool ?? true
+        let isOn = { (key: String) in settings.object(forKey: key) as? Bool ?? true }
+        return isOn(SettingsKey.skipIntroEnabled) && isOn(SettingsKey.openingBySound)
     }
 
     /// Whether the rest of the file may be read over a second connection for them. Off unless turned on.
@@ -65,12 +66,12 @@ enum OpeningSound {
 
     /// Who is believed when two tell another time. The file's own chapters and Plex's markers most,
     /// then the song itself heard in this file, then another viewer's times of it, those with a GitHub
-    /// account before those without one, and last IntroDB's, which may come from another release.
+    /// account before those without one, and last IntroDB's and Anime Skip's, which may come from another release.
     private static func trust(_ interval: SkipInterval) -> Int {
         switch interval.provider {
         case "introdb-season": 0
         case unsureProvider: 1
-        case "introdb": 2
+        case "introdb", "animeskip": 2
         case anonymousProvider: 3
         case sharedProvider: 4
         case provider, keptProvider: 5
