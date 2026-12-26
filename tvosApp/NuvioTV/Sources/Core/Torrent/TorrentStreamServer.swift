@@ -39,11 +39,14 @@ struct TorrentPiecePriorityPlanner: Sendable {
     static let minCorePieces = 2
     static let minReadaheadPieces = 16
     static let tailBytes: Int64 = 16 * 1024 * 1024
+    /// The end of the film the player reads before it shows anything: the index is there.
+    static let indexBytes: Int64 = 1024 * 1024
 
     static let secondaryUrgentBytes: Int64 = 2 * 1024 * 1024
     static let secondaryReadaheadBytes: Int64 = 8 * 1024 * 1024
 
     static let topPriority = 7
+    static let nextPriority = 6
     static let secondaryUrgentPriority = 6
     static let readaheadPriority = 5
     static let secondaryReadaheadPriority = 4
@@ -61,6 +64,7 @@ struct TorrentPiecePriorityPlanner: Sendable {
     let headEndPiece: Int
     let tailStartOffset: Int64
     let tailStartPiece: Int
+    let indexStartPiece: Int
 
     var headAndTailPrimingActive: Bool = true
     private(set) var lastPlayheadOffset: Int64?
@@ -83,6 +87,7 @@ struct TorrentPiecePriorityPlanner: Sendable {
         self.headEndPiece = Int(headEndOffset / safePieceLength)
         self.tailStartOffset = safeLength > 0 ? max(fileOffset, computedEnd + 1 - Self.tailBytes) : fileOffset
         self.tailStartPiece = Int(self.tailStartOffset / safePieceLength)
+        self.indexStartPiece = Int(max(fileOffset, computedEnd + 1 - Self.indexBytes) / safePieceLength)
     }
 
     func isTailOffset(_ absoluteOffset: Int64) -> Bool {
@@ -165,6 +170,14 @@ struct TorrentPiecePriorityPlanner: Sendable {
         return true
     }
 
+    /// The film's beginning and its index, without which there is no picture.
+    func canStart(hasPiece: (Int) -> Bool) -> Bool {
+        (firstPiece...max(firstPiece, headEndPiece)).allSatisfy(hasPiece)
+            && (min(indexStartPiece, lastPiece)...lastPiece).allSatisfy(hasPiece)
+    }
+
+    /// The engine gives a piece with a deadline its highest priority, and takes from all of those at once.
+    /// Of large pieces, 16 MB each, a few such are too many: the one the player waits for comes last.
     func desiredSchedule(hasPiece: (Int) -> Bool) -> [Int: TorrentPieceSchedule] {
         guard fileLength > 0 else { return [:] }
         var desired: [Int: TorrentPieceSchedule] = [:]
@@ -186,30 +199,28 @@ struct TorrentPiecePriorityPlanner: Sendable {
             }
         }
 
+        let isStarting = headAndTailPrimingActive && !canStart(hasPiece: hasPiece)
         let primaryID = primaryReaderID
         let primaryAnchor = primaryID.flatMap { activeReaders[$0]?.currentOffset } ?? lastPlayheadOffset
         if let anchor = primaryAnchor {
             let clamped = min(max(anchor, fileOffset), fileEnd)
             let playPiece = Int(clamped / pieceLength)
-            var coreEnd = min(
-                lastPiece,
-                max(Int(min(clamped + Self.urgentBytes, fileEnd) / pieceLength), playPiece + Self.minCorePieces)
-            )
+            let urgentEnd = isStarting ? playPiece : Int(min(clamped + Self.urgentBytes, fileEnd) / pieceLength)
+            let coreEnd = isStarting ? playPiece : min(lastPiece, max(urgentEnd, playPiece + Self.minCorePieces))
             var readaheadEnd = min(
                 lastPiece,
                 max(Int(min(clamped + Self.readaheadBytes, fileEnd) / pieceLength), playPiece + Self.minReadaheadPieces)
             )
             if lastPiece - playPiece <= Self.minReadaheadPieces {
-                coreEnd = lastPiece
                 readaheadEnd = lastPiece
             }
             if readaheadEnd >= playPiece {
                 for (step, p) in (playPiece...readaheadEnd).enumerated() {
-                    let isCore = p <= coreEnd
+                    let isUrgent = p <= urgentEnd
                     merge(
                         piece: p,
-                        priority: isCore ? Self.topPriority : Self.readaheadPriority,
-                        deadlineMs: isCore ? step * 80 : nil
+                        priority: isUrgent ? Self.topPriority : p <= coreEnd ? Self.nextPriority : Self.readaheadPriority,
+                        deadlineMs: isUrgent ? step * 80 : nil
                     )
                 }
             }
@@ -230,6 +241,11 @@ struct TorrentPiecePriorityPlanner: Sendable {
                 Int(min(clampedStart + Self.secondaryReadaheadBytes, reader.rangeEndOffset) / pieceLength)
             )
             for p in startPiece...secReadaheadEnd {
+                // The player reads the end of the film only when it can't go on without it.
+                if reader.isTailRead, p == startPiece {
+                    merge(piece: p, priority: Self.topPriority, deadlineMs: 0)
+                    continue
+                }
                 let isCore = p <= secCoreEnd
                 let deadline = isCore ? 600 + (p - startPiece) * 150 : nil
                 merge(
@@ -248,7 +264,12 @@ struct TorrentPiecePriorityPlanner: Sendable {
             }
             if tailStartPiece <= lastPiece {
                 for p in tailStartPiece...lastPiece {
-                    merge(piece: p, priority: Self.topPriority, deadlineMs: 500)
+                    let isIndex = p >= indexStartPiece
+                    merge(
+                        piece: p,
+                        priority: isIndex ? Self.topPriority : Self.readaheadPriority,
+                        deadlineMs: isIndex ? 500 : nil
+                    )
                 }
             }
         }
@@ -273,13 +294,15 @@ struct TorrentPiecePriorityPlanner: Sendable {
             guard let new = desired[piece] else { continue }
             let old = appliedSchedule[piece]
             if force || old != new {
-                if force || old?.priority != new.priority {
+                // Taking a deadline away also leaves the piece with the engine's lowest priority.
+                let losesDeadline = new.deadlineMs == nil && old?.deadlineMs != nil
+                if force || old?.priority != new.priority || losesDeadline {
                     diff.updatedPriorities.append(TorrentPiecePriorityUpdate(piece: piece, priority: new.priority))
                 }
                 if force || old?.deadlineMs != new.deadlineMs {
                     if let ms = new.deadlineMs {
                         diff.updatedDeadlines.append(TorrentPieceDeadlineUpdate(piece: piece, deadlineMs: ms))
-                    } else if old?.deadlineMs != nil {
+                    } else if losesDeadline {
                         diff.clearedDeadlines.append(piece)
                     }
                 }

@@ -25,6 +25,7 @@ actor TorrentSession {
     private let state: TorrentEngineState
 
     private var streamFile: TKFile?
+    private var filePaths: [String] = []
     private var server: TorrentStreamServer?
     private var teardown: Task<Void, Never>?
 
@@ -192,15 +193,7 @@ actor TorrentSession {
                 ?? files[0]
         }()
         streamFile = chosen
-        engine.selectFile(chosen.index)
-        let protectedNames = TorrentSettings.topLevelCacheItemNames(
-            for: files.map(\.path),
-            in: saveDirectory
-        )
-        TorrentSettings.pruneCacheIfNeeded(
-            in: saveDirectory,
-            protectedItemNames: protectedNames
-        )
+        filePaths = files.map(\.path)
         let sizeMB = chosen.length / (1024 * 1024)
         torrentLog.notice("[Watchdog:FileSelected] '\(chosen.path)' (index: \(chosen.index), size: \(sizeMB) MB)")
     }
@@ -210,6 +203,7 @@ actor TorrentSession {
         onStatusUpdate: (@Sendable (String) -> Void)? = nil
     ) async throws -> URL {
         guard let file = streamFile else { throw TorrentEngineError.noPlayableFile }
+        // With nothing in between: until the first pieces are named, the engine begins any others and finishes those first.
         engine.prepareStreaming(forFile: file.index)
         let server = TorrentStreamServer(
             engine: engine,
@@ -226,6 +220,14 @@ actor TorrentSession {
         torrentLog.notice("[Watchdog:Prebuffer] Priming head and tail pieces...")
         await server.primeHeadAndTail()
         await server.updatePlayhead(absoluteOffset: file.offset)
+        let protectedNames = TorrentSettings.topLevelCacheItemNames(
+            for: filePaths,
+            in: saveDirectory
+        )
+        TorrentSettings.pruneCacheIfNeeded(
+            in: saveDirectory,
+            protectedItemNames: protectedNames
+        )
         let streamURL = try await server.start()
         onStatusUpdate?("Local stream server ready")
         torrentLog.notice("[Watchdog:StreamReady] Stream server ready at \(streamURL.absoluteString)")
