@@ -154,6 +154,15 @@ final class TorrentStreamTests: XCTestCase {
         XCTAssertTrue(stream.isTorrentStream)
     }
 
+    func testMagnetKeepsTrackersWithAQuery() throws {
+        let tracker = "https://tracker.example/announce?key=1&user=2"
+        let magnet = TorrentSession.buildMagnetURI(infoHash: String(repeating: "A", count: 40), trackers: [tracker])
+        let items = try XCTUnwrap(URLComponents(string: magnet)?.queryItems)
+        XCTAssertEqual(items.first?.value, "urn:btih:" + String(repeating: "a", count: 40))
+        XCTAssertEqual(items.dropFirst().first?.value, tracker)
+        XCTAssertTrue(items.dropFirst().allSatisfy { $0.name == "tr" })
+    }
+
     func testSwarmStatsFormatting() {
         var stats = SwarmStats()
         stats.downloadRate = 500
@@ -507,7 +516,7 @@ final class TorrentStreamTests: XCTestCase {
         let secondaryID = planner.registerReader(rangeStart: secondaryStart, rangeEnd: secondaryEnd)
         let diff2 = planner.reconcile(hasPiece: { _ in false })
         XCTAssertEqual(planner.primaryReaderID, primaryID)
-        XCTAssertTrue(diff2.clearedPriorities.isEmpty, "Secondary reader must not clear primary pieces to 0")
+        XCTAssertTrue(diff2.clearedPriorities.isEmpty, "Secondary reader must not clear primary pieces")
         XCTAssertTrue(diff2.clearedDeadlines.isEmpty, "Secondary reader must not clear primary deadlines")
         XCTAssertTrue(diff2.updatedPriorities.contains(TorrentPiecePriorityUpdate(piece: 115, priority: 6)))
         XCTAssertTrue(diff2.updatedDeadlines.contains(TorrentPieceDeadlineUpdate(piece: 115, deadlineMs: 600)))
@@ -525,7 +534,8 @@ final class TorrentStreamTests: XCTestCase {
         // Unregistering secondary clears only uncompleted secondary pieces; completed and primary pieces remain intact.
         planner.unregisterReader(secondaryID)
         let diff4 = planner.reconcile(hasPiece: { piece in piece == 116 })
-        XCTAssertFalse(diff4.clearedPriorities.contains(116), "Completed pieces must not be reset to priority 0")
+        XCTAssertFalse(diff4.clearedPriorities.contains(116), "Completed pieces must not be reset")
+        XCTAssertGreaterThan(TorrentPiecePriorityPlanner.backgroundPriority, 0, "What a skip leaves behind must still come")
         XCTAssertTrue(diff4.clearedPriorities.contains(117))
         XCTAssertFalse(diff4.clearedPriorities.contains(172))
         XCTAssertEqual(planner.appliedSchedule[172]?.priority, 7)

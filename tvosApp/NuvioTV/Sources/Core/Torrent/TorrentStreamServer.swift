@@ -47,7 +47,10 @@ struct TorrentPiecePriorityPlanner: Sendable {
     static let secondaryUrgentPriority = 6
     static let readaheadPriority = 5
     static let secondaryReadaheadPriority = 4
-    static let backgroundPriority = 0
+    /// What the rest of the film has from `prepareStreaming`. Not 0: the pieces left behind by a skip
+    /// would never come, and once the engine has everything else it takes the torrent for finished
+    /// and drops all seeds, so that going back waits for good.
+    static let backgroundPriority = 1
 
     let fileOffset: Int64
     let fileLength: Int64
@@ -417,6 +420,7 @@ private actor BufferedConnectionReader {
 
 actor TorrentStreamServer {
     private let engine: TorrentEngine
+    private let state: TorrentEngineState
     private let filePath: String
     private let fileOffset: Int64
     private let fileLength: Int64
@@ -445,6 +449,7 @@ actor TorrentStreamServer {
 
     init(
         engine: TorrentEngine,
+        state: TorrentEngineState,
         filePath: String,
         fileOffset: Int64,
         fileLength: Int64,
@@ -453,6 +458,7 @@ actor TorrentStreamServer {
         port: UInt16 = 8888
     ) {
         self.engine = engine
+        self.state = state
         self.filePath = filePath
         self.fileOffset = fileOffset
         self.fileLength = fileLength
@@ -538,8 +544,10 @@ actor TorrentStreamServer {
     }
 
     private func reconcilePriorities(force: Bool) {
-        let diff = planner.reconcile(hasPiece: { [engine] in engine.hasPiece($0) }, force: force)
+        let diff = planner.reconcile(hasPiece: { [state] in state.has($0) }, force: force)
         applyDiff(diff)
+        // Each once, in case the engine has one it didn't tell of.
+        state.check(diff.updatedPriorities.sorted { $0.priority > $1.priority }.map(\.piece))
     }
 
     private func applyDiff(_ diff: TorrentPiecePriorityDiff) {
@@ -577,17 +585,17 @@ actor TorrentStreamServer {
 
     private func reprimeUntilHeadLands() -> Bool {
         let headDone = (planner.firstPiece...max(planner.firstPiece, planner.headEndPiece))
-            .allSatisfy { engine.hasPiece($0) }
+            .allSatisfy { state.has($0) }
         let tailDone = (min(planner.tailStartPiece, planner.lastPiece)...planner.lastPiece)
-            .allSatisfy { engine.hasPiece($0) }
+            .allSatisfy { state.has($0) }
         if headDone && tailDone {
             planner.headAndTailPrimingActive = false
             reconcilePriorities(force: false)
             torrentLog.notice("[Watchdog:Prebuffer:Ready] Head and tail pieces verified on disk.")
             return true
         }
-        let stats = engine.stats()
-        torrentLog.notice("[Watchdog:Prebuffer] Head done: \(headDone), Tail done: \(tailDone) | Swarm: \(stats.numSeeds) seeds, \(stats.numPeers) peers, \(String(format: "%.1f", stats.downloadRate / 1024)) KB/s")
+        let stats = state.lastSwarm.stats
+        torrentLog.notice("[Watchdog:Prebuffer] Head done: \(headDone), Tail done: \(tailDone) | Swarm: \(stats.connectedSeeds) seeds, \(stats.connectedPeers) peers, \(String(format: "%.1f", stats.downloadRate / 1024)) KB/s")
         planner.headAndTailPrimingActive = true
         reconcilePriorities(force: true)
         return false
@@ -720,26 +728,28 @@ actor TorrentStreamServer {
             let pieceIndex = Int(absolute / pieceLength)
 
             let waitStart = Date()
-            let hadPiece = engine.hasPiece(pieceIndex)
+            let hadPiece = state.has(pieceIndex)
             if !hadPiece {
+                state.check([pieceIndex])
                 torrentLog.notice("[Watchdog:Stream:PieceWait] Waiting for piece #\(pieceIndex) (offset \(absolute))...")
             }
 
-            let stallWatchdog = Task { [engine] in
+            let stallWatchdog = Task { [state] in
                 var waitSec = 0
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                     if Task.isCancelled { break }
                     waitSec += 2
-                    let stats = engine.stats()
-                    torrentLog.warning("[Watchdog:Stream:Stall] Still waiting for piece #\(pieceIndex) (\(waitSec)s). Swarm: \(stats.numSeeds) seeds, \(stats.numPeers) peers, \(String(format: "%.1f", stats.downloadRate / 1024)) KB/s")
+                    state.check([pieceIndex])
+                    let stats = state.lastSwarm.stats
+                    torrentLog.warning("[Watchdog:Stream:Stall] Still waiting for piece #\(pieceIndex) (\(waitSec)s). Swarm: \(stats.connectedSeeds) seeds, \(stats.connectedPeers) peers, \(String(format: "%.1f", stats.downloadRate / 1024)) KB/s")
                 }
             }
 
-            await waiters.wait(pieceIndex) { [engine] piece in engine.hasPiece(piece) }
+            await waiters.wait(pieceIndex) { [state] piece in state.has(piece) }
             stallWatchdog.cancel()
             try Task.checkCancellation()
-            guard engine.hasPiece(pieceIndex) else { throw CancellationError() }
+            guard state.has(pieceIndex) else { throw CancellationError() }
 
             let waitDuration = Date().timeIntervalSince(waitStart)
             if !hadPiece || waitDuration >= 1.0 {
