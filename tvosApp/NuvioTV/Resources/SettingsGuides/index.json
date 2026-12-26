@@ -1,5 +1,5 @@
 {
-  "version": 20,
+  "version": 21,
   "guides": [
     {
       "id": "aiostreams",
@@ -1439,6 +1439,28 @@
         "phrases",
         "say",
         "siri"
+      ]
+    },
+    {
+      "id": "phone-remote",
+      "title": "Phone Remote",
+      "file": "phone-remote.md",
+      "keywords": [
+        "phone remote",
+        "phone",
+        "telefon",
+        "mobil",
+        "iphone",
+        "android",
+        "remote control",
+        "ovladač",
+        "ovladac",
+        "gyroscope",
+        "gyroskop",
+        "pointer",
+        "qr code",
+        "keyboard",
+        "klávesnice"
       ]
     }
   ]

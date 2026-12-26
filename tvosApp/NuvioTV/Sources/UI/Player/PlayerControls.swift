@@ -742,7 +742,7 @@ struct PlayerControls: View {
                             isSelected: option.isSelected,
                             closesMenu: true
                         ) {
-                            selectSubtitlePickerOption(option)
+                            viewModel.selectSubtitle(option)
                         }
                     }
                 }
@@ -764,7 +764,7 @@ struct PlayerControls: View {
                             isSelected: option.isSelected,
                             closesMenu: true
                         ) {
-                            selectSubtitlePickerOption(option)
+                            viewModel.selectSubtitle(option)
                         }
                     }
                 }
@@ -1094,7 +1094,7 @@ struct PlayerControls: View {
                 isSelected: none.isSelected && !viewModel.isPrimaryGeneratedSubtitleSelected,
                 closesMenu: true
             ) {
-                selectSubtitlePickerOption(none)
+                viewModel.selectSubtitle(none)
             }
         }
 
@@ -1345,17 +1345,6 @@ struct PlayerControls: View {
         return rawName
     }
 
-    private func selectSubtitlePickerOption(_ option: SubtitlePanelOption) {
-        switch option.kind {
-        case .track(let track):
-            viewModel.selectSubtitle(track)
-        case .external(let subtitle):
-            viewModel.selectExternalSubtitle(subtitle)
-        case .generatedEnglish:
-            viewModel.selectGeneratedSubtitle(slot: .primary)
-        }
-    }
-
     private func selectSecondarySubtitlePickerOption(_ option: SubtitlePanelOption) {
         switch option.kind {
         case .track(let track):
@@ -1459,14 +1448,7 @@ struct PlayerControls: View {
         playerButtonOrder = order
     }
 
-    /// Whether `subtitlePanelOptions` would list anything, without building the list. The body
-    /// asks on every pass; the list costs a locale lookup and a track search per add-on subtitle.
-    /// Every add-on subtitle is an option, and with none of them no track is filtered out.
-    private var canShowSubtitlePicker: Bool {
-        viewModel.offersGeneratedSubtitles
-            || !viewModel.availableExternalSubtitles.isEmpty
-            || viewModel.subtitles.contains { $0.id != "off" }
-    }
+    private var canShowSubtitlePicker: Bool { viewModel.canPickSubtitles }
 
     private var canShowAudioPicker: Bool {
         !viewModel.audioTracks.isEmpty || isPlaybackStarted
@@ -1891,42 +1873,6 @@ struct PlayerControls: View {
 
     private var secondarySubtitleLanguageGroups: [SubtitleLanguageGroup] {
         groupedSubtitleLanguages(from: subtitlePanelOptions(for: viewModel, slot: .secondary, includeGenerated: false))
-    }
-
-    private func groupedSubtitleLanguages(from options: [SubtitlePanelOption]) -> [SubtitleLanguageGroup] {
-        var groups: [String: [SubtitlePanelOption]] = [:]
-        var order: [String] = []
-        for option in options {
-            if case .generatedEnglish = option.kind { continue }
-            if groups[option.language] == nil {
-                order.append(option.language)
-            }
-            groups[option.language, default: []].append(option)
-        }
-        let preferredLanguages = SubtitleLanguagePreferences.orderedFromDefaults()
-        let sortedLanguages = order.sorted { lhs, rhs in
-            let lhsRank = preferredLanguages.enumerated().compactMap { idx, target in
-                SubtitleLanguagePreferences.matchRank(lhs, target: target).map { (idx, $0) }
-            }.min(by: <)
-            let rhsRank = preferredLanguages.enumerated().compactMap { idx, target in
-                SubtitleLanguagePreferences.matchRank(rhs, target: target).map { (idx, $0) }
-            }.min(by: <)
-            switch (lhsRank, rhsRank) {
-            case let (left?, right?) where left != right:
-                return left < right
-            case (_?, nil):
-                return true
-            case (nil, _?):
-                return false
-            default:
-                break
-            }
-            return lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending
-        }
-
-        return sortedLanguages.map { lang in
-            SubtitleLanguageGroup(language: lang, options: groups[lang] ?? [])
-        }
     }
 
     private var orderedAudioTracks: [AudioTrack] {
@@ -4003,7 +3949,7 @@ enum SubtitleMenuFormatter {
 /// externals), then the stream's add-on subtitles. Add-on entries that mpv
 /// has already loaded read their selection state off the matching track.
 @MainActor
-private func subtitlePanelOptions(
+func subtitlePanelOptions(
     for viewModel: PlayerViewModel,
     slot: SubtitleSelectionSlot = .primary,
     includeGenerated: Bool = true
@@ -4079,6 +4025,60 @@ private func subtitlePanelOptions(
     }
     guard options.contains(where: isPreferred) else { return options }
     return options.filter { $0.isSelected || isPreferred($0) }
+}
+
+/// By language, the preferred ones first.
+func groupedSubtitleLanguages(from options: [SubtitlePanelOption]) -> [SubtitleLanguageGroup] {
+    var groups: [String: [SubtitlePanelOption]] = [:]
+    var order: [String] = []
+    for option in options {
+        if case .generatedEnglish = option.kind { continue }
+        if groups[option.language] == nil {
+            order.append(option.language)
+        }
+        groups[option.language, default: []].append(option)
+    }
+    let preferredLanguages = SubtitleLanguagePreferences.orderedFromDefaults()
+    let sortedLanguages = order.sorted { lhs, rhs in
+        let lhsRank = preferredLanguages.enumerated().compactMap { idx, target in
+            SubtitleLanguagePreferences.matchRank(lhs, target: target).map { (idx, $0) }
+        }.min(by: <)
+        let rhsRank = preferredLanguages.enumerated().compactMap { idx, target in
+            SubtitleLanguagePreferences.matchRank(rhs, target: target).map { (idx, $0) }
+        }.min(by: <)
+        switch (lhsRank, rhsRank) {
+        case let (left?, right?) where left != right:
+            return left < right
+        case (_?, nil):
+            return true
+        case (nil, _?):
+            return false
+        default:
+            break
+        }
+        return lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending
+    }
+
+    return sortedLanguages.map { lang in
+        SubtitleLanguageGroup(language: lang, options: groups[lang] ?? [])
+    }
+}
+
+extension PlayerViewModel {
+    /// Whether `subtitlePanelOptions` would list anything, without building the list. The body
+    /// asks on every pass; the list costs a locale lookup and a track search per add-on subtitle.
+    /// Every add-on subtitle is an option, and with none of them no track is filtered out.
+    var canPickSubtitles: Bool {
+        offersGeneratedSubtitles || !availableExternalSubtitles.isEmpty || subtitles.contains { $0.id != "off" }
+    }
+
+    func selectSubtitle(_ option: SubtitlePanelOption) {
+        switch option.kind {
+        case .track(let track): selectSubtitle(track)
+        case .external(let subtitle): selectExternalSubtitle(subtitle)
+        case .generatedEnglish: selectGeneratedSubtitle(slot: .primary)
+        }
+    }
 }
 
 struct PlayerSettingsPanel: View {
