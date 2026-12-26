@@ -57,6 +57,10 @@ final class DownloadManager: ObservableObject {
     private var observers: Set<AnyCancellable> = []
     private var noteTask: Task<Void, Never>?
     private var samples: [String: (date: Date, bytes: Int64)] = [:]
+    /// What part of its share tvOS is told (`keepToLimit`), and since when that is measured.
+    private var factors: [String: Double] = [:]
+    private var lastFactor = 0.65
+    private var windows: [String: (date: Date, bytes: Int64, share: Int64)] = [:]
     /// Started since Nuvio was: `markStopped` looks only for older ones.
     private var started: Set<String> = []
     /// The sessions tvOS has told everything about, since Nuvio was woken for them.
@@ -628,6 +632,7 @@ final class DownloadManager: ObservableObject {
             return
         }
         guard measure(id, received) else { return }
+        if items[index].inAppKind == nil { keepToLimit(id, received) }
         items[index].received = received
         if total > 0 { items[index].total = total }
     }
@@ -803,7 +808,7 @@ final class DownloadManager: ObservableObject {
                 if items[index].total > 0 { task.countOfBytesClientExpectsToReceive = items[index].total }
             }
             task.taskDescription = id
-            task.limit(to: share)
+            task.limit(to: told(id))
             task.resume()
             shareLimit()
         }
@@ -970,11 +975,44 @@ final class DownloadManager: ObservableObject {
     }
 
     private func shareLimit() {
-        let share = share
+        let share = share, told = Dictionary(uniqueKeysWithValues: items.map { ($0.id, told($0.id)) })
         for session in [session, ownSession] {
-            session?.getAllTasks { tasks in tasks.filter { $0 is URLSessionDownloadTask }.forEach { $0.limit(to: share) } }
+            session?.getAllTasks { tasks in
+                for case let task as URLSessionDownloadTask in tasks { task.limit(to: told[task.taskDescription ?? ""] ?? share) }
+            }
         }
         for run in inApp.values { Task { await run.pace.set(share) } }
+    }
+
+    private func told(_ id: String) -> Int64 {
+        let share = share
+        return share > 0 ? max(1, Int64(Double(share) * (factors[id] ?? lastFactor))) : 0
+    }
+
+    /// tvOS lets through more than it is told: 3.4 MB/s for 2, 8 for 5. So it is told less, by what
+    /// really comes. That stays when Nuvio is closed, and is where the next download begins.
+    private func keepToLimit(_ id: String, _ bytes: Int64) {
+        let share = share, now = Date()
+        guard share > 0 else { return windows[id] = nil }
+        // A long gap means the Apple TV slept.
+        guard let window = windows[id], window.share == share, now.timeIntervalSince(window.date) < 15 else {
+            return windows[id] = (now, bytes, share)
+        }
+        let elapsed = now.timeIntervalSince(window.date)
+        guard elapsed >= 10 else { return }
+        windows[id] = (now, bytes, share)
+        let factor = factors[id] ?? lastFactor
+        let new = Self.factor(after: factor, speed: Double(bytes - window.bytes) / elapsed, limit: Double(share))
+        guard abs(new - factor) > 0.02 else { return }
+        factors[id] = new
+        lastFactor = new
+        shareLimit()
+    }
+
+    /// Never more than the limit itself: a source that is slow by itself needs none. Half the way at
+    /// a time, as tvOS lets the bytes through in gusts.
+    nonisolated static func factor(after factor: Double, speed: Double, limit: Double) -> Double {
+        min(1, max(0.2, factor * (limit / max(1, speed)).squareRoot()))
     }
 
     /// What is free once the running downloads are here.
@@ -983,10 +1021,14 @@ final class DownloadManager: ObservableObject {
     private func forget(_ id: String) {
         samples[id] = nil
         speeds[id] = nil
+        factors[id] = nil
+        windows[id] = nil
         shareLimit()
     }
 
     private func markStopped(except running: Set<String>) {
+        // tvOS may have deleted the list, not what it was downloading for it.
+        for id in running where !items.contains(where: { $0.id == id }) { cancelTasks(id) }
         for item in items where item.state == .downloading && item.recording == nil && !item.needsNuvio
             && !running.contains(item.id) && !started.contains(item.id) {
             fail(item.id, L10n.string("downloads_stopped", fallback: "The download was stopped."), resumeData: nil)
